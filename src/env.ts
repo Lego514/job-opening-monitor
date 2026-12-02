@@ -7,7 +7,7 @@
  * turns that into a one-second, actionable failure.
  */
 
-export type RunMode = "dry-run" | "seed" | "live" | "digest";
+export type RunMode = "dry-run" | "seed" | "live" | "digest" | "weekly" | "network";
 
 /**
  * Hard requirements per mode. A monitor dry run neither reads nor writes state.
@@ -15,13 +15,17 @@ export type RunMode = "dry-run" | "seed" | "live" | "digest";
  * `digest` is the daily apply queue (src/run-digest.ts). Unlike a monitor dry
  * run, even `digest --dry-run` reads the real candidate pool out of Supabase —
  * it only skips *sending* and *recording* — so the credentials are required
- * either way.
+ * either way. The same holds for `weekly` (the weekly company report,
+ * src/run-weekly.ts) and `network` (its local-only networking overlay,
+ * src/run-network.ts): both read this week's candidates from Supabase.
  */
 const REQUIRED: Record<RunMode, string[]> = {
   "dry-run": [],
   seed: ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
   live: ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
   digest: ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
+  weekly: ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
+  network: ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
 };
 
 export interface EnvCheck {
@@ -68,6 +72,13 @@ export function checkEnv(env: NodeJS.ProcessEnv, mode: RunMode): EnvCheck {
   if (mode === "digest") {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) degraded.push("TELEGRAM_BOT_TOKEN/CHAT_ID — no Telegram digest");
     if (!env.TRACKER_USER_ID) degraded.push("TRACKER_USER_ID — no tracker rows for the queue, and can't skip roles already applied to");
+  }
+
+  // The weekly report's only output is the message, so a missing channel means
+  // the run does nothing at all — worth saying before it "succeeds". (The
+  // overlay writes a local file and only needs Telegram for --send, checked there.)
+  if (mode === "weekly" && (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID)) {
+    degraded.push("TELEGRAM_BOT_TOKEN/CHAT_ID — no Telegram report (the week will NOT be recorded as sent)");
   }
 
   return { missing, degraded };

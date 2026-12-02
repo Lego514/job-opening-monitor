@@ -201,6 +201,7 @@ const MIGRATION_FOR: Record<string, string> = {
   monitor_candidates: "0004_digest.sql",
   monitor_digest: "0004_digest.sql",
   monitor_source_health: "0005_source_health.sql",
+  monitor_weekly_report: "0006_weekly_report.sql",
 };
 
 export class MissingTableError extends Error {
@@ -235,7 +236,7 @@ async function sbGet(path: string, table: string, range?: [number, number]): Pro
 }
 
 /** Page through a PostgREST collection (it caps a response at 1000 rows). */
-async function sbGetAll(path: string, table: string, maxRows = 20_000): Promise<unknown[]> {
+export async function sbGetAll(path: string, table: string, maxRows = 20_000): Promise<unknown[]> {
   const PAGE = 1000;
   const out: unknown[] = [];
   for (let from = 0; from < maxRows; from += PAGE) {

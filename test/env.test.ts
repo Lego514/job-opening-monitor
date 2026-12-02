@@ -63,4 +63,16 @@ describe("checkEnv", () => {
   it("does not nag about alert channels on a seed run, which sends nothing", () => {
     expect(checkEnv({ SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" }, "seed").degraded).toEqual([]);
   });
+
+  it("requires Supabase for the weekly report and the network overlay, even dry", () => {
+    expect(checkEnv({}, "weekly").missing).toEqual(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    expect(checkEnv({}, "network").missing).toEqual(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    expect(checkEnv(FULL, "weekly")).toEqual({ missing: [], degraded: [] });
+  });
+
+  it("warns that a weekly run without Telegram sends and records nothing", () => {
+    const { degraded } = checkEnv({ ...FULL, TELEGRAM_BOT_TOKEN: undefined }, "weekly");
+    expect(degraded.some((d) => d.includes("Telegram"))).toBe(true);
+    expect(checkEnv({ ...FULL, TELEGRAM_BOT_TOKEN: undefined }, "network").degraded).toEqual([]);
+  });
 });

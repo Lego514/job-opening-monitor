@@ -45,7 +45,7 @@ export function chunkMessage(text: string, limit = TG_LIMIT): string[] {
   return chunks;
 }
 
-async function postMessage(token: string, chatId: string, text: string): Promise<void> {
+async function postMessage(token: string, chatId: string, text: string): Promise<boolean> {
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -57,18 +57,25 @@ async function postMessage(token: string, chatId: string, text: string): Promise
     }),
   });
   if (!res.ok) console.error(`[telegram] HTTP ${res.status}: ${await res.text()}`);
+  return res.ok;
 }
 
 /** Send a Telegram message via the Bot API, splitting into multiple messages if
- *  it exceeds the length limit. No-op (warn) if not configured. */
-export async function sendTelegram(text: string): Promise<void> {
+ *  it exceeds the length limit. No-op (warn) if not configured.
+ *
+ *  Never throws on an HTTP failure (it logs), but reports whether every part
+ *  was accepted — the weekly report records "sent" only on `true`, so a failed
+ *  send is retried by the week's next run instead of being marked done. */
+export async function sendTelegram(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) {
     console.warn("[telegram] TELEGRAM_BOT_TOKEN/CHAT_ID not set — skipping.");
-    return;
+    return false;
   }
+  let ok = true;
   for (const part of chunkMessage(text)) {
-    await postMessage(token, chatId, part);
+    ok = (await postMessage(token, chatId, part)) && ok;
   }
+  return ok;
 }

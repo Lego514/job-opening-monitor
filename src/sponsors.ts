@@ -333,6 +333,24 @@ export function buildSponsorIndex(file: SponsorIndexFile): SponsorIndex {
   };
 }
 
+/**
+ * A filing-free index over an arbitrary list of employer names, so another
+ * feature can ask "which of THESE employers is this name?" with exactly the
+ * matcher above — the same normalization and the same false-positive guards —
+ * instead of a second, drifting one. `matchSponsor(nameIndex(names), x).matched`
+ * is the listed name `x` resolves to, or null. (Counts are all zero, so among
+ * equal candidates the first-listed name wins.)
+ */
+export function nameIndex(names: string[]): SponsorIndex {
+  return buildSponsorIndex({
+    source: "names",
+    sourceUrl: "",
+    generatedAt: "",
+    fiscalYears: [0],
+    employers: names.map((n): [string, (number[] | 0)[], string] => [n, [[0, 0]], ""]),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Index construction from the raw USCIS export. Lives here (not in the script)
 // so it is a pure function the test suite can drive off a small CSV fixture —

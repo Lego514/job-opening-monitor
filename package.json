@@ -10,6 +10,8 @@
     "run:live": "node --env-file=.env --import tsx src/index.ts",
     "dry-run": "tsx src/index.ts --dry-run",
     "digest": "node --env-file-if-exists=.env --import tsx src/run-digest.ts",
+    "weekly": "node --env-file-if-exists=.env --import tsx src/run-weekly.ts",
+    "network": "node --env-file-if-exists=.env --import tsx src/run-network.ts",
     "check": "tsx scripts/check-sources.ts",
     "alerts": "node --env-file-if-exists=.env --import tsx scripts/alerts-dump.ts",
     "keywords": "tsx scripts/keywords.ts",

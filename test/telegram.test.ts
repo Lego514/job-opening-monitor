@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { chunkMessage } from "../src/notify/telegram";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { chunkMessage, sendTelegram } from "../src/notify/telegram";
 
 describe("chunkMessage", () => {
   it("returns a single chunk when under the limit", () => {
@@ -30,5 +30,32 @@ describe("chunkMessage", () => {
     const chunks = chunkMessage(long, 20);
     expect(chunks.every((c) => c.length <= 20)).toBe(true);
     expect(chunks.join("")).toBe(long);
+  });
+});
+
+describe("sendTelegram", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("reports false when not configured, without calling the API", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await sendTelegram("hi")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports whether every part was accepted", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "tok");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "chat");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    expect(await sendTelegram("hi")).toBe(true);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("bad", { status: 400 })));
+    expect(await sendTelegram("hi")).toBe(false);
   });
 });
