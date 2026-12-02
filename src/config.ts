@@ -308,24 +308,24 @@ export const FILTERS: MatchFilters = {
   ],
 };
 
-// Roles physically in the Delaware area get a WIDER net (DE is the top-choice
-// location, so broader role types + senior titles are worth seeing); everywhere
-// else stays strict/entry-level. Selection is by the role's LOCATION (see
-// index.filtersFor), not the company — so a DE-HQ company's out-of-state roles
-// still use the strict filter.
+// Roles physically in the target regions — greater NYC first, Delaware/Philly
+// as the backup — get a WIDER net (broader role types + senior titles are worth
+// seeing there); everywhere else stays strict/entry-level. Selection is by the
+// role's LOCATION (see index.filtersFor), not the company — so a NYC-HQ
+// company's out-of-state roles still use the strict filter.
 export const LOCAL_FILTERS: MatchFilters = {
   includeKeywords: [
     "software engineer", "software developer", "developer", "data engineer",
     "data scientist", "machine learning", "analyst", "analytics",
     "business intelligence", "reporting", "insights",
-    // Same new-grad vocabulary as FILTERS — DE is the top-choice location, so it
-    // must never be the narrower of the two nets.
+    // Same new-grad vocabulary as FILTERS — these are the target regions, so
+    // this must never be the narrower of the two nets.
     "associate", "graduate", "program", "rotational", "early career", "new grad",
     "researcher", "scientist", "technologist",
   ],
-  // Exclude executive titles (Senior/Lead/Manager/etc. are allowed for DE) and
-  // clinical roles — the DE net is wide enough to pull hospital jobs from
-  // ChristianaCare/Nemours (e.g. "… Analyst (RN Required)"). "clinical" is left
+  // Exclude executive titles (Senior/Lead/Manager/etc. are allowed here) and
+  // clinical roles — the net is wide enough to pull hospital jobs from
+  // ChristianaCare/Nemours/Mount Sinai (e.g. "… Analyst (RN Required)"). "clinical" is left
   // out on purpose: "Clinical Data Analyst" is a legit data role.
   excludeKeywords: [
     "director", "vp", "head of", "chief", "president", "svp", "evp",

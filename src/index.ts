@@ -51,6 +51,7 @@ import {
   llmEnabled,
   llmFailureWarning,
   LLM_MODEL,
+  releaseOnOutage,
 } from "./llm";
 import { gateSummary, worthClassifying } from "./screen";
 import { addToTracker } from "./tracker";
@@ -59,7 +60,7 @@ import { sendEmail } from "./notify/email";
 import { selectAlertable } from "./select";
 import { postedDays } from "./recency";
 import { normalizedUrlKey } from "./urlkey";
-import { isDelaware } from "./rank";
+import { isDelaware, isNycMetro } from "./rank";
 import { loadSponsorIndex, matchSponsor, type SponsorHistory } from "./sponsors";
 // Alert rendering is shared with the daily digest (src/digest.ts) so the two
 // never drift apart — see src/format.ts.
@@ -409,8 +410,10 @@ async function main(): Promise<void> {
 
   const { all: fetched, failed, health } = await collectAll();
   await reportHealth(health, !DRY_RUN && !SEED);
-  // Roles in the DE area get the wider filter; everywhere else stays strict.
-  const filtersFor = (p: Posting) => (isDelaware(p.location) ? LOCAL_FILTERS : FILTERS);
+  // Roles in the two target regions (greater NYC first, DE/Philly backup) get
+  // the wider filter; everywhere else stays strict.
+  const filtersFor = (p: Posting) =>
+    isNycMetro(p.location) || isDelaware(p.location) ? LOCAL_FILTERS : FILTERS;
   const prefiltered = dedupe(fetched.filter((p) => matches(p, filtersFor(p))));
   // Recency filter BEFORE enrichment — caps the (now all-US) volume so we only
   // fetch JD details for postings recent enough to be worth alerting on.
@@ -480,11 +483,27 @@ async function main(): Promise<void> {
   // first, so if the ceiling bites it bites the least promising roles.
   const queue = selectAlertable(fresh, { ...opts, skipLlmReject: false });
   console.log(gateSummary(queue));
-  const { held, warning, credit } = await classifyStage(queue, LLM_MAX_PER_RUN, true);
+  const classified = await classifyStage(queue, LLM_MAX_PER_RUN, true);
+  const { warning, credit } = classified;
   // A held-back posting was either never looked at (ceiling, or a run that gave
   // up on a dead API) or looked at and failed. Alerting on it unscreened AND
-  // marking it seen would burn it permanently, so hold it back entirely: it
-  // comes round again next run (in ~15 min) with budget to spare.
+  // marking it seen would burn its verdict, so for a BLIP — a 429, a timeout,
+  // the ceiling — hold it back: the next run has budget to spare.
+  //
+  // A billing outage is not a blip. Until a human tops up the credit every run
+  // fails the same way, so holding back hides the role for as long as the outage
+  // lasts — and the held roles are exactly the gated-in ones Ray wants most.
+  // From 2026-10 to 2026-12 that meant ~700 NYC / DE / cap-exempt / remote roles
+  // a run were held, run after run, while only the gated-out ones elsewhere ever
+  // alerted. So on credit exhaustion, release them unscreened (the title-based
+  // seniority guard in selectAlertable still applies) rather than hide them.
+  const held = releaseOnOutage(classified.held, credit);
+  if (held.size === 0 && classified.held.size > 0) {
+    console.log(
+      `[llm] credit exhausted — releasing ${classified.held.size} role(s) unscreened ` +
+        `instead of holding them back indefinitely.`,
+    );
+  }
   const considered = held.size ? fresh.filter((p) => !held.has(postingKey(p))) : fresh;
 
   const alertable = selectAlertable(considered, opts);

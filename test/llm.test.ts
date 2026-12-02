@@ -11,6 +11,7 @@ import {
   LLM_HEALTH_SOURCE,
   LLM_MODEL,
   llmEnabled,
+  releaseOnOutage,
 } from "../src/llm";
 import { type HealthState, UNHEALTHY_AFTER } from "../src/health";
 import { type LlmVerdict, type Posting } from "../src/types";
@@ -460,5 +461,21 @@ describe("llmEnabled", () => {
 describe("LLM_MODEL", () => {
   it("is the cheap model — this stage runs on every new posting", () => {
     expect(LLM_MODEL).toBe("claude-haiku-4-5");
+  });
+});
+
+describe("releaseOnOutage", () => {
+  const held = new Set(["Acme:1", "Acme:2"]);
+
+  // A blip (429, timeout, ceiling) clears by the next run — hold for it.
+  it("keeps roles held after a transient failure", () => {
+    expect(releaseOnOutage(held, null)).toBe(held);
+    expect(releaseOnOutage(held, "ok")).toBe(held);
+  });
+
+  // A billing outage lasts until a human tops up the credit; holding then only
+  // hides the gated-in roles (NYC, cap-exempt, DE/Philly) — for weeks, in 2026-10.
+  it("releases everything when the credit is exhausted", () => {
+    expect(releaseOnOutage(held, "exhausted").size).toBe(0);
   });
 });

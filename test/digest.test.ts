@@ -148,7 +148,7 @@ describe("selectDigest — sizing and fallback", () => {
 });
 
 describe("selectDigest — ordering mirrors selectAlertable", () => {
-  it("ranks DE-local above cap-exempt above NYC above the rest", () => {
+  it("ranks a viable employer first, then NYC > DE/Philly > elsewhere", () => {
     const pool = [
       mk({ key: "elsewhere", location: "Austin, TX" }),
       mk({ key: "nyc", location: "New York, NY" }),
@@ -156,9 +156,9 @@ describe("selectDigest — ordering mirrors selectAlertable", () => {
       mk({ key: "de", location: "Wilmington, DE" }),
     ];
     expect(selectDigest(pool, opts()).chosen.map((c) => c.key)).toEqual([
-      "de",
       "capexempt",
       "nyc",
+      "de",
       "elsewhere",
     ]);
   });
@@ -272,7 +272,7 @@ describe("digestTags", () => {
       NOW,
     );
     expect(tags).toContain("✅ cap-exempt — no H-1B lottery");
-    expect(tags).toContain("🏠 DE-local");
+    expect(tags).toContain("🏠 DE/Philly");
     expect(tags).toContain("💲$135,000");
     expect(tags).toContain("📈 high wage → strong H-1B lottery odds");
     expect(tags).toContain("🛂 JD mentions sponsorship");
@@ -322,5 +322,16 @@ describe("checkEnv — digest mode", () => {
     expect(missing).toEqual([]);
     expect(degraded.join(" ")).toContain("TELEGRAM_BOT_TOKEN");
     expect(degraded.join(" ")).toContain("TRACKER_USER_ID");
+  });
+});
+
+describe("selectDigest — unscreened senior roles", () => {
+  it("never queues a senior title that has no verdict", () => {
+    const pool = [
+      mk({ key: "staff", title: "Staff+ Software Engineer", location: "New York, NY", llm: null }),
+      mk({ key: "mgr", title: "Engineering Manager", location: "New York, NY", llm: null }),
+      mk({ key: "ok", title: "Software Engineer I", location: "New York, NY", llm: null }),
+    ];
+    expect(selectDigest(pool, opts()).chosen.map((c) => c.key)).toEqual(["ok"]);
   });
 });

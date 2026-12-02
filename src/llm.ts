@@ -50,8 +50,10 @@ const JD_CHARS = 4000;
 const SYSTEM_PROMPT = [
   "You screen US job postings for one specific candidate: an MS in Computer Science,",
   "graduating now, on F-1 STEM OPT, with ~0-2 years of professional experience.",
-  "He needs H-1B sponsorship eventually. He wants data-analyst roles first (80%) and",
-  "software-engineering roles second (20%).",
+  "He needs H-1B sponsorship eventually. He wants software-engineering roles first",
+  "(backend / full-stack), data-engineering roles second; data-analyst roles are",
+  "acceptable but not the focus. He is targeting greater New York City first, with",
+  "Delaware / Philadelphia as a backup.",
   "",
   "Judge the ROLE, not the title. Employers name new-grad roles many ways:",
   'rotational/development/"early career" programs, "Analyst" at banks, "Associate"',
@@ -357,7 +359,7 @@ export function creditEscalationMessage(state: HealthState, held: number): strin
   return [
     `🚨🚨 LLM SCREENING IS DOWN — Anthropic credit exhausted, ` +
       `${state.consecutiveFailures} runs in a row (${since}).`,
-    `${held} best-fit role(s) (DE-local, cap-exempt, NYC, remote-US) are held back and NOT alerted. ` +
+    `${held} best-fit role(s) (NYC, cap-exempt, DE-local, remote-US) are held back and NOT alerted. ` +
       `They come back once credit is restored — unless they age out first (14 days; Indeed 72h).`,
     `Fix: console.anthropic.com → Settings → Billing → buy credits. The API key is fine.`,
     `This run is marked FAILED on purpose. This message repeats once a day until fixed.`,
@@ -498,4 +500,20 @@ export async function classifyAll(posts: Posting[], opts: ClassifyOpts): Promise
     held,
     creditExhausted: creditErrors > 0,
   };
+}
+
+/**
+ * Which held-back postings stay held after the classification stage. Pure.
+ *
+ * Everything stays held after a transient failure (a 429, a timeout, the
+ * per-run ceiling): the next run has budget to spare. After a billing failure
+ * nothing does — no later run can screen them until a human tops up the
+ * credit, so holding them only hides them, and the held set is precisely the
+ * gated-in roles (NYC, cap-exempt, DE/Philly, remote) that matter most.
+ */
+export function releaseOnOutage(
+  held: Set<string>,
+  credit: "ok" | "exhausted" | null,
+): Set<string> {
+  return credit === "exhausted" ? new Set() : held;
 }

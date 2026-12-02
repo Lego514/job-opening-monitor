@@ -12,7 +12,7 @@
 import { type Candidate, candidateToPosting, effectiveAgeDays } from "./candidates";
 import { escapeHtml } from "./format";
 import { h1bWageHint, isDelaware, isNycMetro } from "./rank";
-import { selectAlertable } from "./select";
+import { selectAlertable, titleLooksSenior } from "./select";
 import { sponsorLine } from "./sponsors";
 import { type NewGradFit } from "./types";
 import { normalizedUrlKey } from "./urlkey";
@@ -65,8 +65,8 @@ function sponsorshipRuledOut(c: Candidate): boolean {
  * Fills from the best fit tier and only reaches down when a tier can't fill the
  * quota — an empty morning is worse than a "maybe", but a "maybe" shown above a
  * "yes" would quietly devalue the whole list. Within a tier the monitor's own
- * `selectAlertable` does the ordering (DE-local > cap-exempt > NYC > proven
- * sponsor > wage > fresh), so the queue and the firehose never disagree about
+ * `selectAlertable` does the ordering (viable employer > NYC > DE/Philly >
+ * remote > cap-exempt > SWE/data-eng > wage > fresh), so the queue and the firehose never disagree about
  * what "best" means.
  */
 export function selectDigest(candidates: Candidate[], opts: DigestOpts): DigestResult {
@@ -77,6 +77,9 @@ export function selectDigest(candidates: Candidate[], opts: DigestOpts): DigestR
     if (u && opts.actedUrlKeys.has(u)) return false; // already applied / rejected
     if (sponsorshipRuledOut(c)) return false;
     if (tierOf(c) === "no") return false;
+    // No verdict → judge seniority from the title (see titleLooksSenior). The
+    // queue once filled with "Staff+ Software Engineer" this way.
+    if (!c.llm && titleLooksSenior(c.title)) return false;
     const age = effectiveAgeDays(c, now);
     return age == null || age <= opts.maxAgeDays; // unknown age passes
   });
@@ -148,7 +151,7 @@ export function digestTags(c: Candidate, now: number = Date.now()): string[] {
   const age = effectiveAgeDays(c, now);
   return [
     c.capExempt ? "✅ cap-exempt — no H-1B lottery" : null,
-    isDelaware(c.location) ? "🏠 DE-local" : isNycMetro(c.location) ? "🗽 NYC metro" : null,
+    isNycMetro(c.location) ? "🗽 NYC metro" : isDelaware(c.location) ? "🏠 DE/Philly" : null,
     c.remote ? "💻 remote-eligible" : null,
     c.salary ? `💲${c.salary}` : null,
     h1bWageHint(c.salary),

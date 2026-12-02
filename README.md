@@ -196,13 +196,25 @@ config (companies + filters)
   skip the lottery: University of Delaware, Delaware Tech, ChristianaCare, Nemours (DE) · Penn, Jefferson
   Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan, Seton Hall (NJ) · Mount
   Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation
-  (NY). `select.ts` ranks them second only to Delaware-local roles and the alert tags them
+  (NY). `select.ts` ranks them among the viable employers (see Location tiers) and the alert tags them
   "✅ cap-exempt — no H-1B lottery".
-- **Location tiers** — alerts are ordered DE-local > cap-exempt > NYC metro > higher wage > fresher.
-  Delaware is the top choice and gets a wider role filter (`LOCAL_FILTERS`, senior titles included); NYC
-  is the second-choice metro and keeps the strict entry-level filter, so adding it widened the net
-  without flooding the alerts. Cap-exempt deliberately outranks the NYC preference — skipping the H-1B
-  lottery beats a preferred city. NYC-metro sources: Point72, MongoDB, Justworks, Zocdoc, Peloton, Jump
+- **Ranking** (`selectAlertable`, strategy as of 2026-10-28 / 11-23: SWE first, data engineering second;
+  greater NYC first, Delaware/Philly as the backup):
+  1. dead ends last (JD rules out sponsorship, or the LLM reads the role as out of reach);
+  2. **viable employers first** — cap-exempt, or real USCIS H-1B approvals on file. This sits *above*
+     location on purpose: the plan is "NYC cap-exempt, then NYC companies with a new-grad sponsorship
+     record — no record, don't apply", so an unproven NYC employer is worth less than a cap-exempt one
+     in Delaware;
+  3. location: NYC metro > DE/Philly > remote-US > elsewhere;
+  4. cap-exempt before cap-subject;
+  5. role family: SWE > data engineering > ML > data analyst > other (the LLM's verdict, or the title
+     when a posting has none);
+  6. higher wage (wage-weighted lottery), then fresher.
+
+  Both target regions get the wider role filter (`LOCAL_FILTERS`, senior titles included). Until
+  2026-12 the order was DE-local > cap-exempt > NYC, from the July "80% data analyst, Delaware" plan.
+
+  NYC-metro sources: Point72, MongoDB, Justworks, Zocdoc, Peloton, Jump
   Trading, Betterment, Alloy, BetterHelp, Squarespace, IMC, Cockroach Labs, Yext, Attentive, Klaviyo
   (Greenhouse) plus American Express and BNY (Oracle CE).
 - **Remote-eligibility detection** — scans the JD for role-level remote phrasing, so a role tagged to an
@@ -214,9 +226,9 @@ config (companies + filters)
 - **Geography: all US** by default (`allowLocations: []` → US-positive matching by state/abbrev/US/remote;
   foreign roles, including foreign-remote, are rejected). Re-narrow to Delaware by setting `allowLocations`
   back to the DE list in `config.ts`.
-- **Delaware wide net** — roles physically in the DE/Philadelphia area get a broader filter (`LOCAL_FILTERS`:
-  any software/data/analyst role, senior titles allowed) since DE is the top-choice location; everywhere
-  else stays strict entry-level. Selection is by the role's location, not the company.
+- **Target-region wide net** — roles physically in greater NYC or the DE/Philadelphia area get a broader
+  filter (`LOCAL_FILTERS`: any software/data/analyst role, senior titles allowed); everywhere else stays
+  strict entry-level. Selection is by the role's location, not the company.
 - **Visa-sponsorship scan** — for each match it fetches the full job description and flags roles that rule
   out F-1 sponsorship ("no sponsorship", "must be a US citizen", security clearance, …), and extracts the
   **salary**. The tracker row's `sponsors` field is set from this, so dead-ends are obvious at a glance —
@@ -462,8 +474,8 @@ postings at 08:00 would be both slow and pointless. The snapshot exists because 
 - **Not already shown** in an earlier digest (`monitor_digest`), and **not already acted on** — any tracker
   row past `Wishlist` (Applied, Screen, Interview, Offer, Accepted, Rejected), matched on the normalized
   application URL, which is what the monitor writes into `applications.link`.
-- Ordering is the monitor's own `selectAlertable` (DE-local > cap-exempt > NYC > proven sponsor > wage >
-  fresh), so the queue and the firehose never disagree about what "best" means.
+- Ordering is the monitor's own `selectAlertable` (viable employer > NYC > DE/Philly > remote >
+  cap-exempt > SWE/data-eng > wage > fresh), so the queue and the firehose never disagree about what "best" means.
 
 Each entry is a checkbox with the company, title, location, the why-it-ranks tags (cap-exempt, DE/NYC,
 🛂 H-1B filing history, wage hint, the LLM's one-line summary, age) and the apply link last. A one-line

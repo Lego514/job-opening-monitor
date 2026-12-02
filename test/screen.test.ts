@@ -76,7 +76,10 @@ describe("worthClassifying", () => {
       remote: true,
       sponsorHistory: history(9),
     });
-    expect(classifyReason(everything)).toBe("de-local");
+    // Greater NYC is the first-choice region, then cap-exempt, then DE/Philly.
+    expect(classifyReason({ ...everything, location: "New York, NY" })).toBe("nyc-metro");
+    expect(classifyReason(everything)).toBe("cap-exempt");
+    expect(classifyReason({ ...everything, capExempt: false })).toBe("de-local");
     expect(classifyReason({ ...everything, location: "Austin, TX" })).toBe("cap-exempt");
   });
 

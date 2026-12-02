@@ -26,16 +26,16 @@ import { isDelaware, isNycMetro } from "./rank";
 import { type Posting } from "./types";
 
 /** Why a posting earned a classification — the strongest reason, best first. */
-export type ClassifyReason = "de-local" | "cap-exempt" | "nyc-metro" | "remote-us";
+export type ClassifyReason = "nyc-metro" | "cap-exempt" | "de-local" | "remote-us";
 
 /** Display order + labels for the `[gate]` log line. */
-const REASONS: ClassifyReason[] = ["de-local", "cap-exempt", "nyc-metro", "remote-us"];
+const REASONS: ClassifyReason[] = ["nyc-metro", "cap-exempt", "de-local", "remote-us"];
 
 /**
  * The strongest reason to spend a Claude call on this posting, or null.
  *
  * Checked in `selectAlertable`'s own tier order, so the reason reported is the
- * one that actually carries the role: DE-local > cap-exempt > NYC metro >
+ * one that actually carries the role: NYC metro > cap-exempt > DE/Philly >
  * remote-US.
  *
  * USCIS filing history is deliberately NOT a reason on its own. It reads like
@@ -46,7 +46,8 @@ const REASONS: ClassifyReason[] = ["de-local", "cap-exempt", "nyc-metro", "remot
  * as a ranking tier in `selectAlertable` and a line in the alert.
  *
  * What survives is geography and the lottery: with the queue taking five roles
- * a day, ordered DE-local > cap-exempt > NYC > sponsor > wage, a Boston or
+ * a day, ordered viable employer > NYC > DE/Philly > remote > role family >
+ * wage, a Boston or
  * Austin role does not reach it even when its employer files hundreds of
  * petitions. Those roles still alert — regex-judged, one tier down — they just
  * don't get a paid verdict.
@@ -57,9 +58,9 @@ export function classifyReason(p: Posting): ClassifyReason | null {
   // into the bottom tier regardless, and the daily queue drops it outright. So
   // the classification could not change a single decision — never pay for it.
   if (p.sponsorship === "no") return null;
-  if (isDelaware(p.location)) return "de-local";
-  if (p.capExempt) return "cap-exempt";
   if (isNycMetro(p.location)) return "nyc-metro";
+  if (p.capExempt) return "cap-exempt";
+  if (isDelaware(p.location)) return "de-local";
   if (p.remote === true) return "remote-us";
   return null;
 }
