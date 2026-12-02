@@ -3,9 +3,10 @@
 A scheduled pipeline that watches target employers' career systems, detects **new** roles matching my
 filters within minutes, and alerts me on **Telegram + email**. Built as the top-of-funnel automation for
 my [job tracker](../job-application-tracker) — being among the first applicants matters when you're job
-hunting on an OPT clock. A second, **daily** job turns that stream into a five-item **apply queue** at
-08:00 ET and writes *those* five into the tracker's Wishlist — see
-[The daily apply queue](#the-daily-apply-queue).
+hunting on an OPT clock. Every **Monday** a second job turns that stream into a **company report**: the
+greater-NYC employers hiring new-grad SWE / data engineering that week *and* able to sponsor — see
+[The weekly NYC company report](#the-weekly-nyc-company-report). A local-only overlay adds "…and you
+already know someone there". (The older daily five-item apply queue still exists, manual-dispatch only.)
 
 ![stack](https://img.shields.io/badge/stack-Node%20%2B%20TypeScript-2f5bea) ![deps](https://img.shields.io/badge/runtime%20deps-4-1a9d6a) ![schedule](https://img.shields.io/badge/runs-GitHub%20Actions%20cron-697586)
 
@@ -438,7 +439,82 @@ run. On top of that:
   are sent: a red X in the Actions tab plus GitHub's failure email. A `🟢 LLM screening is back` message
   closes the outage.
 
-## The daily apply queue
+## The weekly NYC company report
+
+Sixty-one days of daily "apply to these 5" queues produced **zero** applications traced back to them —
+the real ones came through LinkedIn and referrals. What the monitor can still answer better than anything
+else is the question the weekly plan starts from: **which greater-NYC employers are hiring new-grad SWE /
+data engineering this week, and can sponsor me?** The plan is "NYC cap-exempt first, then NYC companies
+with a real new-grad H-1B record — no record, don't apply", so the report's unit is the *employer*, and
+its ordering is that sentence. [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml)
+sends it every Monday morning; it replaced the daily queue as the scheduled output.
+
+**What counts** ([`src/companies.ts`](src/companies.ts), pure and unit-tested), off the same
+`monitor_candidates` snapshots the digest reads, first seen in the last `WEEKLY_WINDOW_DAYS` (**7**):
+
+- **Role:** greater NYC (`isNycMetro` — NYC, Jersey City, Hoboken, Newark NJ, …), family SWE or data
+  engineering (the LLM's `roleFamily`, else `familyFromTitle`), not out of reach (`outOfReach`: an LLM
+  reject, or a senior title when there is no verdict), sponsorship not ruled out (regex flag or LLM
+  `no-sponsorship`). The same posting reached via two sources counts once (normalized URL).
+- **Employer:** roles are grouped with the `sponsors.ts` normalization, so "JPMorgan Chase" and
+  "JPMORGAN CHASE & CO" land together and "Alloy Labs" / "Alloy Steel" don't. Each employer is re-matched
+  against the current USCIS index rather than trusting the history frozen into an old snapshot.
+- **Viable only:** cap-exempt, or at least one USCIS **initial** approval on file (continuing-only filers
+  do transfers, not new grads). Unviable NYC employers that are hiring get one line —
+  "N more NYC employers are hiring but have no H-1B record — skipped".
+- **Order:** cap-exempt first, then initial approvals (desc), then number of matching roles. Each employer
+  shows its flags, its approvals (`FYxx–yy`, with `~MATCHED NAME` on a fuzzy match), its role count and its
+  top 3 roles — SWE before data engineering, then freshest — linked.
+
+```bash
+npm run weekly -- --dry-run   # print the message; send nothing, record nothing
+npm run weekly                # send it, then record the week
+```
+
+**Once per New York week, keyed in Supabase — not a clock gate.** GitHub cron is UTC, has no DST and fires
+hours late (the digest's exact-hour gate never once matched), so two Monday cron lines are declared and the
+job asks `monitor_weekly_report` ([`supabase/0006_weekly_report.sql`](supabase/0006_weekly_report.sql))
+"has the week starting on this Monday (America/New_York) gone out?". The first run sends and records;
+every later one stops. The week is recorded only after Telegram accepted every part of the message, so a
+failed send leaves it open for the backup line or a manual re-run. The table stores counts only.
+
+Tuning (repo Variables in CI, env vars locally): `WEEKLY_WINDOW_DAYS` (**7**), `WEEKLY_MAX_COMPANIES`
+(**25** — the rest become "…and N more"). Long reports are split between employers, never inside one.
+
+## The networking overlay (local only)
+
+`npm run network` joins the weekly report with the people in a **local** LinkedIn connections log and
+writes `Network_Targets_<YYYY-MM-DD>.md` next to the repo: first the companies that are hiring + viable
+**and where you know someone** — accepted connections (ask for a referral now) listed apart from pending
+invitations — then the rest of the week's list.
+
+> **Privacy rule — hard, not a preference.** The log names third parties and links their profiles, and
+> this repo is public. The overlay therefore runs **only on your own machine**: no workflow calls it; the
+> log and the report live **outside** the repo (and `.gitignore` blocks both names anyway); nothing derived
+> from the log is written to Supabase, GitHub or any other service; stdout prints aggregate counts only.
+> The one optional exception is `--send`, which posts the overlay to *your own* Telegram chat using your
+> local `.env`. Tests use synthetic people only — never paste real rows into a fixture.
+
+```bash
+npm run network            # write ../Network_Targets_<date>.md, print counts
+npm run network -- --send  # …and send it to your own Telegram chat
+```
+
+- **Input:** `NETWORK_LOG_PATH` (default `../LinkedIn_Connections_Log.md`, relative to the repo root).
+  The log is markdown tables with varying columns (`對象 | 個人檔案 | 選擇依據 | 狀態`, `姓名 | URL | 依據 | 時間 |
+  結果`, …); columns are found by header keyword, people are merged by profile URL (the most advanced
+  status wins: connected > pending > unknown > not invited), and a missing log is a clear message and exit 0.
+- **Employer guess:** taken from the basis text only when it says so plainly — `SWE @ X`, `Analyst at X`,
+  `X Senior SWE`, `X 工程師` — skipping schools, former (`前`, "former"), incoming and internship
+  employers. Anything else gets no employer rather than a wrong one.
+- **Matching:** the same `sponsors.ts` matcher and false-positive guards as the H-1B lookup (via
+  `nameIndex`), falling back to the USCIS index for a spelling no posting used.
+- **Output:** `NETWORK_OUT_DIR` (default: the repo's parent directory). A path inside the repo is refused.
+
+## The daily apply queue (manual dispatch only)
+
+> **No longer scheduled (2026-12).** The weekly company report above replaced it; the workflow below now
+> runs only from the Actions tab (`workflow_dispatch`). Everything described here still works as written.
 
 The monitor's failure mode was never recall — it was triage. Six firehose alerts a day and ~300 open
 matches answer "what's new?", but not the only question that moves an application forward: **which five do
@@ -490,8 +566,8 @@ Tuning (repo Variables in CI, env vars locally): `DIGEST_SIZE` (default **5**), 
 (**10**), `DIGEST_POOL_DAYS` (**30** — how far back the candidate pool is read; wider than the age limit so
 unknown-age roles stay reachable).
 
-Two cron lines are declared (12:00 and 13:00 UTC) because GitHub cron has no DST; the job checks the real
-New York hour and the wrong one exits immediately.
+It sends at most one queue per America/New_York day (keyed on `monitor_digest`), so a manual re-run the
+same day is a no-op.
 
 ## Run it
 
@@ -512,7 +588,9 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
 - `LLM_MAX_PER_RUN` / `LLM_DRY_RUN_MAX` — ceilings on Claude calls per run (default **80** / **15**).
 - `MAX_AGE_DAYS` — only consider roles posted within N days (default **14**; applied *before* the JD-detail
   fetches so the all-US volume stays cheap). Set higher for a one-time broad sweep.
-- `npm run digest -- --dry-run` — print tomorrow's apply queue without sending or recording it.
+- `npm run weekly -- --dry-run` — print this week's NYC company report without sending or recording it.
+- `npm run network` — the local-only networking overlay (see above; never run in CI).
+- `npm run digest -- --dry-run` — print the (manual) daily apply queue without sending or recording it.
 - **JobSpy long tail** (optional, off unless you point it at a file):
   ```bash
   pip install -r scripts/jobspy-requirements.txt
@@ -546,7 +624,8 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
 1. **State tables:** run [`supabase/0002_monitor.sql`](supabase/0002_monitor.sql),
    [`supabase/0003_llm_verdicts.sql`](supabase/0003_llm_verdicts.sql),
    [`supabase/0004_digest.sql`](supabase/0004_digest.sql) and
-   [`supabase/0005_source_health.sql`](supabase/0005_source_health.sql) in your Supabase SQL editor.
+   [`supabase/0005_source_health.sql`](supabase/0005_source_health.sql) and
+   [`supabase/0006_weekly_report.sql`](supabase/0006_weekly_report.sql) in your Supabase SQL editor.
    Until `0003` is applied the run still works — it logs `[llm] verdict cache read/write failed` and
    simply re-pays for verdicts it can't cache. Until `0004` is applied the monitor also still works (it
    logs `[candidates] save failed`), but the daily queue has nothing to read and says exactly which file
@@ -560,9 +639,12 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
      ZipRecruiter / Glassdoor email-alert source on; see the checklist below)
 3. **Run:** `node --env-file=.env node_modules/.bin/tsx src/index.ts` locally, or push and let
    [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml) run it every ~15 min.
-4. **Daily queue:** [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) needs the
-   same Supabase + Telegram + `TRACKER_USER_ID` secrets and nothing else (no Playwright, no Anthropic key).
-   Trigger it by hand from the Actions tab any time; tick **dry run** to see the message without sending.
+4. **Weekly report:** [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml) needs
+   only the Supabase + Telegram secrets (no Playwright, no Anthropic key) and `0006` applied; it runs every
+   Monday and can be dispatched by hand with **dry run** ticked.
+5. **Daily queue (manual):** [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) needs
+   the same Supabase + Telegram + `TRACKER_USER_ID` secrets and nothing else. It is no longer scheduled;
+   trigger it by hand from the Actions tab; tick **dry run** to see the message without sending.
 
 ## Turning the email-alert source on
 

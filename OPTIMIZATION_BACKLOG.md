@@ -525,3 +525,55 @@ detection is involved, and a board redesigning its search UI doesn't break it.
 - **Only the HTML part is parsed.** A text-only alert (rare, but Indeed offers one) yields nothing —
   `textAsHtml` from mailparser covers the common case, but bare URLs in plain text carry no title and
   a posting with no title can't pass the pre-filter anyway.
+
+---
+
+## Weekly NYC company report + local networking overlay (2026-12-02)
+
+**The problem it kills:** 61 days of daily "apply to these 5" queues, and zero applications traced back to
+them — Ray's real applications came through LinkedIn and referrals. The weekly plan is "NYC cap-exempt
+first, then NYC companies with a real new-grad H-1B record (no record, don't apply), plus referrals", and
+it starts from a list of *employers*, not postings. The daily queue answered a question nobody was asking.
+
+### Shipped
+- `src/companies.ts` (pure: role filter, employer grouping, viability, ordering), `src/weekly.ts` (pure:
+  NY week key, Telegram rendering), `src/weekly-state.ts` (Supabase reads/writes shared by both entrypoints),
+  `src/run-weekly.ts` (`npm run weekly [-- --dry-run]`).
+- `supabase/0006_weekly_report.sql` — `monitor_weekly_report` (`week_start` = the NY Monday, plus counts).
+- `.github/workflows/weekly-report.yml` — two Monday cron lines (12:31 / 13:31 UTC), once-per-NY-week
+  guard in the job, failure alert. `daily-digest.yml` is now `workflow_dispatch` only.
+- Local-only overlay: `src/network-log.ts` (pure: markdown tables → people, status, employer guess),
+  `src/network-overlay.ts` (pure: match + render), `src/run-network.ts` (`npm run network [-- --send]`).
+- `sponsors.ts` gained `nameIndex()` so the overlay reuses the H-1B matcher; `sendTelegram` now reports
+  whether every part was accepted; `sbGetAll` exported. 92 new unit tests (456 total), synthetic people only.
+
+### Decisions worth not relitigating
+- **Employer, not posting, is the unit.** The decision it feeds is "where do I look for a referral and
+  apply this week". Top 3 roles per employer are enough to act on.
+- **Viable = cap-exempt or ≥1 *initial* approval.** `hasSponsorHistory` also counts continuing approvals
+  (extensions/transfers), which say nothing about hiring a new grad.
+- **Unviable employers are a count, not a list.** The plan says "no record, don't apply"; listing them
+  would invite exactly the applications the plan rules out.
+- **Re-match against the current USCIS index at report time.** A snapshot taken before an index refresh,
+  or while the index was unreadable, carries stale or no history.
+- **Week de-dup in the data, recorded only after Telegram accepted the message.** Same lesson as the
+  digest's clock gate: GitHub cron runs hours late. `sendTelegram` used to swallow HTTP failures, so a
+  failed send would have burned the week; it now returns a boolean the runner checks.
+- **The overlay is local-only by construction**, not by convention: no workflow references it, input and
+  output default to the repo's parent directory, an output path inside the repo is refused, `.gitignore`
+  blocks both file names, stdout prints counts only, and nothing derived from the log touches Supabase.
+- **Employer extraction is conservative.** Only `role @ X`, `role at X`, `X <role>` and `X 工程師`, skipping
+  schools, former/incoming employers and internships. A wrong employer points Ray at the wrong company for
+  a referral; a missing one costs a line.
+
+### Follow-ups
+- **First dry run (2026-12-02) was empty — and not only because of the credit outage.** 1,193 candidates in
+  7 days, 29 in greater NYC, 13 of them SWE/DE, and every one of the 13 carries the regex
+  `sponsorship: "no"` flag (over 30 days: all 235 NYC candidates are flagged "no", vs ~20% elsewhere). That
+  is consistent with only no-sponsorship NYC roles bypassing the outage hold-back, but it is worth
+  confirming once the ranking fix ships that NYC "unknown" roles start reaching `monitor_candidates`.
+- **Employer extraction misses** a "role, Company" order ("Backend Engineer, Acme") and product-qualified
+  names ("Acme Search SWE" → "Acme Search", which the one-direction matcher then refuses). Both fail
+  safe (no match); widen only with a fixture for each new shape.
+- **Already-applied roles still count** toward an employer. Joining `Applications_Log.md` (local) would
+  let the overlay mark "applied" companies; the CI report has no access to it by design.
