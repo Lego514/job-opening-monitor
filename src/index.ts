@@ -2,7 +2,13 @@ import { COMPANIES, SEARCH_TERMS, FILTERS, LOCAL_FILTERS } from "./config";
 import { fetchWorkday, fetchJobDetail } from "./adapters/workday";
 import { fetchGreenhouse, fetchGreenhouseDetail } from "./adapters/greenhouse";
 import { fetchLever } from "./adapters/lever";
-import { fetchIcims } from "./adapters/icims";
+import { fetchIcims, fetchIcimsDetail } from "./adapters/icims";
+import { fetchJibe } from "./adapters/jibe";
+import { fetchClinch } from "./adapters/clinch";
+import { fetchAvature } from "./adapters/avature";
+import { fetchJaneStreet } from "./adapters/janestreet";
+import { fetchAmazon } from "./adapters/amazon";
+import { withLocationHint } from "./adapters/location-hint";
 import { fetchOracle, fetchOracleDetail } from "./adapters/oracle";
 import { fetchPageUp, fetchPageUpDetail, closePageUpBrowser } from "./adapters/pageup";
 import { fetchAshby } from "./adapters/ashby";
@@ -146,6 +152,11 @@ async function fetchCompany(c: CompanySource): Promise<Posting[]> {
   if (c.ats === "ashby") return fetchAshby(c);
   if (c.ats === "smartrecruiters") return fetchSmartRecruiters(c);
   if (c.ats === "peopleadmin") return fetchPeopleAdmin(c);
+  if (c.ats === "jibe") return fetchJibe(c);
+  if (c.ats === "clinch") return fetchClinch(c);
+  if (c.ats === "avature") return fetchAvature(c);
+  if (c.ats === "janestreet") return fetchJaneStreet(c);
+  if (c.ats === "amazon") return fetchAmazon(c);
   if (c.ats === "githublist") return fetchGithubList(c);
   if (c.ats === "jobspy") return fetchJobSpy(c);
   if (c.ats === "emailalerts") return fetchEmailAlerts(c);
@@ -166,7 +177,14 @@ async function collectAll(): Promise<CollectResult> {
   for (const c of COMPANIES) {
     try {
       const postings = await withSource(c.name, () => fetchCompany(c));
-      for (const p of postings) p.capExempt = c.capExempt ?? false;
+      for (const p of postings) {
+        p.capExempt = c.capExempt ?? false;
+        // Building/campus-only locations get the employer's city (see location-hint.ts).
+        if (c.locationHint) {
+          p.locationHint = c.locationHint;
+          p.location = withLocationHint(p.location, c.locationHint);
+        }
+      }
       console.log(`[fetch] ${c.name}: ${postings.length}`);
       all.push(...postings);
       outcomes.push({ source: c.name, ok: true });
@@ -228,6 +246,7 @@ async function enrich(p: Posting): Promise<void> {
     else if (p.detailApi) detail = await fetchGreenhouseDetail(p.detailApi);
     else if (p.pageupDetail) detail = await fetchPageUpDetail(p.pageupDetail);
     else if (p.srDetail) detail = await fetchSmartRecruitersDetail(p.srDetail);
+    else if (p.icimsDetail) detail = await fetchIcimsDetail(p.icimsDetail);
     if (!detail) return;
 
     const { description, locations } = detail;
@@ -246,7 +265,7 @@ async function enrich(p: Posting): Promise<void> {
     // sponsorship language lives near the top; the tail is benefits boilerplate.
     p.jdText = description.slice(0, 6000);
     // Resolve the listing's opaque "N Locations" to the real cities.
-    if (locations.length) p.location = locations.join(" · ");
+    if (locations.length) p.location = withLocationHint(locations.join(" · "), p.locationHint);
   } catch (e) {
     console.error(`[detail] ${p.company} — ${p.title}: ${(e as Error).message}`);
   }

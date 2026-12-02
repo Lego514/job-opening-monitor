@@ -10,6 +10,11 @@ export type Ats =
   | "ashby"
   | "smartrecruiters"
   | "peopleadmin"
+  | "jibe"
+  | "clinch"
+  | "avature"
+  | "janestreet"
+  | "amazon"
   | "githublist"
   | "jobspy"
   | "emailalerts";
@@ -34,8 +39,21 @@ export interface CompanySource {
   ghToken?: string; // board token, e.g. "gitlab"
   // Lever:
   leverToken?: string; // company token, e.g. "spotify"
-  // iCIMS:
-  icimsHost?: string; // e.g. "careers-incyte.icims.com"
+  // iCIMS classic portal — the host whose public /sitemap.xml lists every open req:
+  icimsHost?: string; // e.g. "uscareers-nyu.icims.com"
+  // Jibe (the iCIMS-owned career-site front end) — the host serving /api/jobs:
+  jibeHost?: string; // e.g. "careers.rockefeller.edu"
+  // Clinch Talent career sites — the host serving /jobs/search + /sitemap.xml:
+  clinchHost?: string; // e.g. "opportunities.columbia.edu"
+  // Avature career portal — the portal's base URL (SearchJobs hangs off it):
+  avatureUrl?: string; // e.g. "https://bloomberg.avature.net/careers"
+  // amazon.jobs — the normalized city to search (one source per city):
+  amazonCity?: string; // e.g. "New York"
+  // City/state appended to a posting location that names no US state (a
+  // building, a campus, "NYP/Weill Cornell Medical Center"), so the NYC-metro
+  // and Delaware ranking can see where the role is. Applied to every adapter
+  // in collectAll and re-applied after enrichment resolves real locations.
+  locationHint?: string; // e.g. "New York, NY"
   // Oracle Cloud Candidate Experience (e.g. JPMorgan Chase):
   oracleHost?: string; // e.g. "jpmc.fa.oraclecloud.com"
   oracleSite?: string; // CE site number, e.g. "CX_1001"
@@ -110,6 +128,8 @@ export interface Posting {
   oracleDetail?: string; // Oracle CE detail endpoint, for enrichment
   pageupDetail?: string; // PageUp job page URL, for enrichment (browser fetch)
   srDetail?: string; // SmartRecruiters detail endpoint, for enrichment
+  icimsDetail?: string; // iCIMS job page (JSON-LD JobPosting), for enrichment
+  locationHint?: string; // copied from its CompanySource; re-applied after enrichment
   description?: string; // JD text already provided by the adapter (Lever) — skips a detail fetch
   capExempt?: boolean; // company is H-1B cap-exempt (copied from its CompanySource)
   via?: string; // aggregator this row came from (e.g. "SimplifyJobs list"); unset for direct ATS fetches

@@ -525,3 +525,183 @@ detection is involved, and a board redesigning its search UI doesn't break it.
 - **Only the HTML part is parsed.** A text-only alert (rare, but Indeed offers one) yields nothing —
   `textAsHtml` from mailparser covers the common case, but bare URLs in plain text carry no title and
   a posting with no title can't pass the pre-filter anyway.
+
+---
+
+## NYC-first source expansion (2026-12-02)
+
+Ray's weekly plan is NYC cap-exempt employers first, then NYC companies with a real new-grad H-1B
+record. The source list was Bay-Area tech + Delaware heavy. This pass took it from **111 → 133 direct
+sources** (9 → 14 ATS platforms / careers sites) and **21 → 35 cap-exempt**. Same method as the
+September pass: grep the employer's own careers page for an ATS hostname, probe the real listing for a
+200 with job data, never guess an id. Every new reader is a plain unauthenticated GET of a public,
+robots-allowed listing; nothing that answered with a challenge, 401/403 or login wall was worked around.
+
+### Added — 22 sources (fetch counts: see the dry-run line under "Verified")
+
+| Source | Reader | Cap-exempt | Where the id came from |
+|---|---|---|---|
+| NewYork-Presbyterian | Workday `nyp/wd1/nypcareers` | yes | Phenom site `careers.nyp.org`; its embedded search JSON links every apply URL to this tenant |
+| Hospital for Special Surgery | Workday `hss/wd1/HSS_Careers` | yes | `hss.edu/careers` |
+| NJIT | Workday `njit/wd108/NJIT_Careers` | yes | `hr.njit.edu/careers` (was a dead end in Sept — the link now exists) |
+| Stevens Institute of Technology | Workday `stevens/wd5/External` | yes | `stevens.edu/hr/careers-at-stevens` |
+| Brookhaven National Laboratory | Workday `bnl/wd1/Externa` (sic) | yes | `bnl.gov/careers` |
+| Cold Spring Harbor Laboratory | Workday `cshl/wd12/CSHL` | yes | `cshl.edu/about-us/careers` |
+| SUNY Downstate | Oracle CE `ibqujb.fa.ocs.oraclecloud.com` / `CX_1` | yes | `jobs.downstate.edu` is now a vanity host for Oracle CE (no longer PageUp) |
+| Rockefeller University | **Jibe** `careers.rockefeller.edu` | yes | iCIMS behind a Jibe front end |
+| Albert Einstein College of Medicine | **Jibe** `careers.einsteinmed.edu` | yes | same |
+| New York University | **iCIMS** `uscareers-nyu.icims.com` | yes | NYU staff portal (`careers-nyu` is the same reqs plus global) |
+| Hackensack Meridian Health | **iCIMS** `careers-hackensackmeridianhealth.icims.com` | yes | `jobs.hackensackmeridianhealth.org` |
+| Princeton University | **iCIMS** `main-princeton.icims.com` | yes | (its `careers.princeton.edu` front is Cloudflare-403) |
+| Columbia University | **Clinch** `opportunities.columbia.edu` | yes | rebuilt on Clinch since the Sept dead end |
+| Teachers College, Columbia | **Clinch** `employment.tc.columbia.edu` | yes | |
+| Incyte (moved, not new) | **Jibe** `careers.incyte.com` | no | the old iCIMS stub returned nothing; Jibe's JSON reads it |
+| Mastercard | Workday `mastercard/wd1/CorporateCareers` | no | Phenom `careers.mastercard.com` → this tenant |
+| Tower Research Capital | Greenhouse `towerresearchcapital` | no | embed script on `tower-research.com/open-positions` |
+| Virtu Financial | Greenhouse `virtu` | no | embed script on `virtu.com/careers` |
+| Nielsen | SmartRecruiters `TheNielsenCompany` | no | `nielsen.com/careers` (not the NielsenIQ board) |
+| Bloomberg | **Avature** `bloomberg.avature.net/careers` | no | `bloomberg.com/company/careers` itself is a 403 "are you a robot" page; the Avature portal is not |
+| Jane Street | **own JSON** `janestreet.com/jobs/main.json` | no | fetched by the open-roles page's own script |
+| Etsy | **Clinch** `careers.etsy.com` | no | |
+| Amazon (New York City) | **own JSON** `amazon.jobs/en/search.json` | no | the search page's backing endpoint |
+
+H-1B record behind the cap-subject picks (USCIS FY21–23 initial approvals, NY/NJ filings, from
+`data/sponsors.json`): Amazon Development Center 998, Bloomberg 358, Mastercard 141, Nielsen 55, Jane
+Street 45, Tower 23, Etsy 18, Virtu 13.
+
+### Code
+
+- **`adapters/icims.ts` rewritten** (was a no-op stub). A *classic* iCIMS portal publishes every req in
+  a public `/sitemap.xml` (advertised in its robots.txt): one request per board. Titles are rebuilt from
+  the URL slug (`---` → ` - `, `%2c` → `,`, grade numerals upper-cased); `lastmod` is the date. The job
+  page's JSON-LD `JobPosting` gives the JD and the real city on enrichment (`Posting.icimsDetail`, one
+  branch in `enrich`). The September "iCIMS is unreadable" verdict was about Jibe SPAs, not iCIMS itself.
+- **`adapters/jibe.ts`** — the Jibe SPA's own `/api/jobs?page=N&limit=100` JSON, JD inline, pages 5 s
+  apart (robots `crawl-delay: 5`).
+- **`adapters/clinch.ts`** — sitemap-only, see the Columbia note below.
+- **`adapters/avature.ts`** — `SearchJobs/?jobRecordsPerPage=12&jobOffset=N`, 1 s between pages.
+- **`adapters/janestreet.ts`**, **`adapters/amazon.ts`** — one company each, public JSON.
+- **`adapters/html.ts`** — entity decoding, plain-text, sitemap parsing and a `getText` that accepts
+  **only HTTP 200** (an AWS WAF challenge is a 202, and must surface as a failure, not as an empty board).
+- **`locationHint`** on `CompanySource` (`adapters/location-hint.ts`) — appended to a location that names
+  no state, in `collectAll` and again after enrichment resolves real locations. Without it NYP's
+  "NYP/Weill Cornell Medical Center", NJIT's "Tiernan Hall" and every iCIMS row (empty location) ranked
+  as "elsewhere". Known approximation: NYP's Westchester/Hudson Valley sites read as NYC metro.
+- 32 new unit tests over fixtures shaped from the live responses (396 total, 33 files).
+- **Filter tune:** hospital boards push imaging and food-service tiers through the wide
+  `technologist`/`associate` includes, so both nets now exclude `radiology`, `radiologic`,
+  `ultrasound`, `sonographer`, `mri`, `ct`, `x ray`, `nuclear medicine`, `catering`, `food service`
+  (whole-word, title only — ", CT" in a location is untouched). Applied to the dry-run output below it
+  removes 23 rows, all clinical (Hackensack 21, Einstein 1, Princeton 1). `surgical`/`vascular` were
+  tried and dropped: they also caught Medtronic's "Quality Engineer I - Software (Surgical)".
+- Also fixed: `githublist.ts` carried a literal NUL byte inside `parts.join("…")`, which made git treat
+  the file as binary. Replaced with the `\u0000` escape (same character, same hashes).
+
+### Verified (2026-12-02)
+
+`npm test` 396/396, `npm run typecheck` clean. `npm run check` was not usable as a signal today:
+every Workday tenant, old and new, answered **HTTP 429** from this IP after the morning's probing
+(each new tenant had returned 200 with jobs when probed individually first). Full `npm run dry-run`
+(run before the filter tune above): `[health] 132/138 sources ok`, `[match] 2637 matched (US, ≤14d)
+of 24871 fetched`, `[dry-run] 1499 would alert`. **Every new source logged `[fetch] <name>: N` with
+N>0 and none FAILED.** The six failures were all existing sources (see follow-ups).
+
+| New source | fetched | would alert | NYC-metro | NYC-metro SWE/DE |
+|---|---|---|---|---|
+| Jane Street | 220 | 28 | 26 | 7 |
+| Virtu Financial | 42 | 11 | 7 | 3 |
+| Bloomberg | 301 | 19 | 14 | 1 |
+| Amazon (NYC) | 500 | 25 | 14 | 1 |
+| Columbia University | 682 | 7 | 7 | 1 |
+| New York University | 223 | 2 | 2 | 1 |
+| NJIT | 28 | 4 | 4 | 0 |
+| Tower Research Capital | 92 | 1 | 1 | 0 |
+| Nielsen | 29 | 1 | 1 | 0 |
+| NewYork-Presbyterian | 5* | 1 | 1 | 0 |
+| Albert Einstein College of Medicine | 33 | 1 | 1 | 0 |
+| Princeton University | 82 | 8 | 0 (NJ) | 0 (2 data-engineer roles in Princeton NJ) |
+| Hackensack Meridian Health | 1389 | 33 → 12 after the tune | 0 (NJ) | 0 |
+| Mastercard | 94* | 2 | 0 | 0 |
+| Hospital for Special Surgery | 44* | 0 | – | – |
+| Stevens | 13* · BNL 22* · CSHL 7* · SUNY Downstate 7 · Rockefeller 26 · Teachers College 19 · Etsy 60 · Incyte 97 | 0 | – | – |
+
+\* Workday counts are low because the first search term ("software engineer") was 429'd on every
+tenant in this run; the other three terms carried the fetch. **Total: 14 NYC-metro SWE/data-eng
+would-alert roles from the new sources** (SWE/DE = title regex over software/developer/front-end/
+back-end/platform/SRE/data-engineer; 78 NYC-metro would-alert roles of any family; 143 overall).
+
+### Columbia / Clinch: why sitemap-only
+
+Columbia's listing pages are server-rendered now (the Sept note said otherwise — it was rebuilt), and
+the first two pages read fine. The third, 5 s later per `crawl-delay`, came back **HTTP 202 with an AWS
+WAF JS challenge**, and from then on every listing page on Columbia *and* Teachers College answered 202
+(Etsy's did not). That is a bot check, so the adapter does not page the listing at all. It reads
+`/sitemap.xml` instead — advertised in robots.txt, unchallenged, one request for the whole board (682
+Columbia roles, each with a `lastmod`). Cost: Clinch slugs run title and city together, so titles keep
+the campus words ("Research Staff Assistant Manhattanville"); state/country are peeled off into the
+location. There is no JD (the job page is the same WAF-guarded app, and at `crawl-delay: 5` a per-role
+fetch would cost minutes per run anyway).
+
+### Investigated and NOT added — exact dead end
+
+- **NYU Langone Health** — `jobs.nyulangone.org` is WordPress; the job list loads client-side from
+  `jobsapi-internal.m-cloud.io` (a Radancy/CWS API with "internal" in its name, keyed per org) and the
+  apply flow is SilkRoad (`jobs.silkroad.com/NYULangone/NYULHCareers`, robots `Crawl-Delay: 10`). No
+  public listing a plain GET reads. (Sept: SilkRoad OpenHire — unchanged in substance.)
+- **Weill Cornell Medicine** — SAP SuccessFactors Recruiting Marketing at `jobs.weill.cornell.edu`. The
+  RSS feed exists but lives under `/services/`, which robots.txt disallows. The search page renders only
+  5 tiles per request (196 roles → 40 requests). The public `sitemap.xml` is allowed and lists all 196
+  (`/NY/job/New-York-Financial-Analyst-I-NY-10065/1437040400/`), but the slug fuses city and title with
+  no separator — viable as a follow-up "RMK sitemap" adapter if city prefixes are stripped per source.
+- **The New School** — `newschool.edu` answers **HTTP 429 "Vercel Security Checkpoint"**. Dead end.
+- **Barnard College** — `barnard.edu/careers` **403 Access denied**. Dead end.
+- **CUNY** — re-checked: `cuny.jobs` is still a 92-byte stub and `cuny.edu/employment/search-jobs` has
+  no ATS hostname; hiring runs through CUNYfirst (PeopleSoft). No public feed.
+- **Stony Brook University** — still Taleo (`stonybrooku.taleo.net/careersection/…`); no adapter, and
+  Taleo's `jobsearch.ftl` is JS-driven. (SUNY Downstate moved to Oracle; Stony Brook has not.)
+- **Pace University** — UKG Ready / SaaSHR (`secure6.saashr.com/ta/6000630.careers`). Not probed further;
+  one employer on a platform with no adapter. Candidate for later.
+- **The Cooper Union** — no ATS; openings are Drupal pages at `cooper.edu/work/employment-opportunities`
+  with email applications, a handful a year.
+- **New York Genome Center** — SilkRoad (`jobs.silkroad.com/NYGenome/Careers/Jobs/{id}`); the listing is
+  a WordPress page on `nygenome.org` (~20 roles), and `jobs.silkroad.com/NYGenome/Careers` redirects
+  back to it. Would need a one-site HTML scraper. Not added.
+- **Princeton front end** — `careers.princeton.edu` is Cloudflare **403** (the iCIMS portal underneath
+  was added instead). **Incyte / Rockefeller iCIMS sitemaps** — `careers-incyte.icims.com` and both
+  Rockefeller iCIMS hosts answer `/sitemap.xml` with **403**; their Jibe fronts were used instead.
+- **Goldman Sachs** — `higher.gs.com/roles` is a client-rendered app over a private API; the
+  only ATS hostname on goldmansachs.com is a bare `recruiting360.avature.net/` reference, not a job-board
+  link, so no portal path was verified (and none was guessed). Not added.
+- **Morgan Stanley** — `morganstanley.com/careers/` is a 404 from a plain fetch; ATS not identified.
+- **BlackRock** — `careers.blackrock.com` has no ATS hostname (early careers link to Beamery flows);
+  `/job-search-results/` 404. Unidentified.
+- **Two Sigma**, **D. E. Shaw**, **Jefferies** — own sites with no ATS hostname. D. E. Shaw's
+  `deshaw.com/careers` does server-render its openings (`/careers/{slug}-{id}` links) — a one-site HTML
+  scraper is possible later (35 NY approvals).
+- **Moody's** — SuccessFactors (`career8.successfactors.com`, company `MoodysProd`); same platform gap as
+  Weill Cornell.
+- **Hudson River Trading** — `hudsonrivertrading.com/careers` **403**; its board token could not be read
+  off its own page, so it was not guessed.
+- **DoorDash** (`careersatdoordash.com` **403**), **Uber** (`jobs.uber.com` Cloudflare "Just a moment"
+  **403**) — dead ends.
+- **Plaid, Oscar Health, Flatiron Health, Chainalysis, Paxos** — careers pages carry no ATS hostname in
+  the server HTML (boards load client-side). Re-check by hand for an embed token.
+- **Google / Meta / Microsoft** — the biggest sponsors in the index, but none publishes a simple public
+  listing endpoint; not attempted.
+
+### Follow-ups
+
+- Bloomberg's Avature portal ignores a larger page size, so a full read is ~26 page loads (~60 s) every
+  run. If run time becomes a problem, read only the first few pages (the list is newest-first) and rely
+  on the `seen` state.
+- An "RMK sitemap" adapter would unlock Weill Cornell (and Moody's, if its RMK site has one).
+- The iCIMS/Clinch `lastmod` is last-updated, not first-posted: a refreshed req reads as fresh.
+- iCIMS titles come from the slug; the JSON-LD on enrichment has the real title but `JobDetail` has no
+  title field. Adding one would fix alert titles for iCIMS (and future sitemap adapters).
+- **Seen in passing, not fixed here (existing sources):** Thoughtworks' Greenhouse board
+  (`thoughtworks`) and Cursor's Ashby board (`cursor`) both return **HTTP 404** now — they have moved
+  ATS; re-identify from their careers pages. Drexel, Seton Hall and Swarthmore (PageUp/Playwright)
+  timed out in `waitForSelector` on both dry runs, and Spotify's Lever call timed out once. And every Workday tenant answered **HTTP 429** to its
+  first search term ("software engineer") from this residential IP after a morning of probing — the
+  per-term catch kept the other three terms, but those runs under-count Workday SWE roles. Worth a
+  look if CI shows the same pattern (a short back-off and one retry on 429 would cover it).

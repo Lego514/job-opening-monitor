@@ -34,6 +34,9 @@ export const COMPANIES: CompanySource[] = [
   { name: "S&P Global", ats: "workday", tenant: "spgi", wd: "wd5", site: "spgi_careers", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Nasdaq", ats: "workday", tenant: "nasdaq", wd: "wd1", site: "global_external_site", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Guardian Life", ats: "workday", tenant: "guardianlife", wd: "wd5", site: "guardian-life-careers", everifyGuess: "Yes", sponsorsGuess: "Unknown" },
+  // Mastercard (Purchase NY HQ + NYC tech hub; 141 initial H-1B approvals
+  // FY21–23, filed in NY). careers.mastercard.com is Phenom over this tenant.
+  { name: "Mastercard", ats: "workday", tenant: "mastercard", wd: "wd1", site: "CorporateCareers", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   // Greenhouse employers (remote-friendly tech, strong sponsors) — different adapter, clean public API.
   { name: "Affirm", ats: "greenhouse", ghToken: "affirm", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Reddit", ats: "greenhouse", ghToken: "reddit", everifyGuess: "Yes", sponsorsGuess: "Yes" },
@@ -84,6 +87,10 @@ export const COMPANIES: CompanySource[] = [
   { name: "Yext", ats: "greenhouse", ghToken: "yext", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Attentive", ats: "greenhouse", ghToken: "attentive", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Klaviyo", ats: "greenhouse", ghToken: "klaviyo", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // NYC trading firms with NY H-1B filings (USCIS FY21–23 initial approvals:
+  // Tower 23, Virtu 13). Tokens read off their own careers pages' embed script.
+  { name: "Tower Research Capital", ats: "greenhouse", ghToken: "towerresearchcapital", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  { name: "Virtu Financial", ats: "greenhouse", ghToken: "virtu", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   // Ashby employers. The best-shaped source here: one call returns the board
   // WITH the plain-text JD and a parsed pay range, so these need no detail
   // fetch. Ramp and Harvey are NYC-heavy; the rest are strong sponsors.
@@ -104,6 +111,22 @@ export const COMPANIES: CompanySource[] = [
   { name: "Experian", ats: "smartrecruiters", srCompany: "Experian", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "NielsenIQ", ats: "smartrecruiters", srCompany: "NielsenIQ", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Bosch", ats: "smartrecruiters", srCompany: "BoschGroup", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Nielsen (NYC HQ; 55 initial H-1B approvals, NY) — not the same board as NielsenIQ.
+  { name: "Nielsen", ats: "smartrecruiters", srCompany: "TheNielsenCompany", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // ------------------------------------------------------------------------
+  // NYC employers with a real H-1B record whose careers sites are their own
+  // (no shared ATS). One small adapter each; all read a public, robots-allowed
+  // listing with a plain GET.
+  // Bloomberg — 358 initial H-1B approvals FY21–23, all filed in NY: the single
+  // largest NYC new-grad SWE sponsor that was missing. Avature portal.
+  { name: "Bloomberg", ats: "avature", avatureUrl: "https://bloomberg.avature.net/careers", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Jane Street — 45 approvals (NY). The open-roles page's own static JSON feed.
+  { name: "Jane Street", ats: "janestreet", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Etsy (Brooklyn HQ; 18 approvals, NY) — a Clinch site, same adapter as Columbia.
+  { name: "Etsy", ats: "clinch", clinchHost: "careers.etsy.com", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Amazon — 998 initial approvals under AMAZON DEVELOPMENT CENTER US (VA|WA|NY).
+  // amazon.jobs' public search JSON, filtered server-side to New York City.
+  { name: "Amazon", ats: "amazon", amazonCity: "New York", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   // Lever employers (clean public API; description inline).
   { name: "Spotify", ats: "lever", leverToken: "spotify", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   // Oracle Cloud Candidate Experience — JPMorgan Chase (Wilmington DE is a major
@@ -164,10 +187,37 @@ export const COMPANIES: CompanySource[] = [
   { name: "Delaware Technical Community College", ats: "peopleadmin", paHost: "dtcc.peopleadmin.com", paLocation: "Dover, DE", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
   { name: "Fordham University", ats: "peopleadmin", paHost: "careers.fordham.edu", paLocation: "Bronx, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
   { name: "Hofstra University", ats: "peopleadmin", paHost: "hofstra.peopleadmin.com", paLocation: "Hempstead, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
-  // iCIMS — NOT supported: Incyte runs a Jibe/iCIMS SPA that loads jobs via client XHR
-  // (no server HTML, no RSS, no embedded JSON), so a plain fetch can't read it — it would
-  // need a headless browser. Kept as a marker; adapters/icims.ts safely returns nothing.
-  { name: "Incyte", ats: "icims", icimsHost: "careers-incyte.icims.com", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // ------------------------------------------------------------------------
+  // NYC-METRO CAP-EXEMPT EXPANSION (2026-12-02). Same rule as above: every id
+  // was read off the employer's own careers page and probed for a 200 with
+  // real jobs before it was written here. `locationHint` covers the boards
+  // that label a role by building or campus instead of a city.
+  //
+  // On Workday / Oracle CE — config only.
+  { name: "NewYork-Presbyterian", ats: "workday", tenant: "nyp", wd: "wd1", site: "nypcareers", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Hospital for Special Surgery", ats: "workday", tenant: "hss", wd: "wd1", site: "HSS_Careers", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "NJIT", ats: "workday", tenant: "njit", wd: "wd108", site: "NJIT_Careers", locationHint: "Newark, NJ", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Stevens Institute of Technology", ats: "workday", tenant: "stevens", wd: "wd5", site: "External", locationHint: "Hoboken, NJ", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Brookhaven National Laboratory", ats: "workday", tenant: "bnl", wd: "wd1", site: "Externa", locationHint: "Upton, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Cold Spring Harbor Laboratory", ats: "workday", tenant: "cshl", wd: "wd12", site: "CSHL", locationHint: "Cold Spring Harbor, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // SUNY Downstate (Brooklyn) left PageUp for Oracle CE — jobs.downstate.edu is a vanity host.
+  { name: "SUNY Downstate", ats: "oracle", oracleHost: "ibqujb.fa.ocs.oraclecloud.com", oracleSite: "CX_1", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // Jibe (iCIMS-owned front end) — the SPA's own public /api/jobs JSON, JD inline.
+  { name: "Rockefeller University", ats: "jibe", jibeHost: "careers.rockefeller.edu", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Albert Einstein College of Medicine", ats: "jibe", jibeHost: "careers.einsteinmed.edu", locationHint: "Bronx, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // iCIMS classic portals — the public /sitemap.xml lists every req; the job
+  // page's JSON-LD gives the JD and real city on enrichment.
+  { name: "New York University", ats: "icims", icimsHost: "uscareers-nyu.icims.com", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Hackensack Meridian Health", ats: "icims", icimsHost: "careers-hackensackmeridianhealth.icims.com", locationHint: "New Jersey", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Princeton University", ats: "icims", icimsHost: "main-princeton.icims.com", locationHint: "Princeton, NJ", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // Clinch career sites — server-rendered listing + sitemap dates. Columbia was
+  // a dead end in Sept (an SPA with no job links); it has since moved to Clinch.
+  { name: "Columbia University", ats: "clinch", clinchHost: "opportunities.columbia.edu", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Teachers College, Columbia University", ats: "clinch", clinchHost: "employment.tc.columbia.edu", locationHint: "New York, NY", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  //
+  // Incyte (Wilmington DE) — the Jibe site that the old iCIMS stub could not
+  // read. Jibe's own /api/jobs JSON reads it fine.
+  { name: "Incyte", ats: "jibe", jibeHost: "careers.incyte.com", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   // Community-maintained GitHub new-grad lists. These are AGGREGATORS, not
   // employers: `name` is only a label for logs/alerts, and every row carries its
   // own company. Deliberately last in this array — dedupe() keeps the first copy
@@ -214,6 +264,13 @@ export interface MatchFilters {
   allowLocations: string[]; // location must contain one (substring); empty = allow all
   blockLocations: string[]; // reject if location contains any of these (foreign regions)
 }
+
+// Whole-word title excludes shared by both nets: hospital imaging and
+// food-service roles that the wide "technologist" / "associate" includes drag in.
+const CLINICAL_SUPPORT_EXCLUDES = [
+  "radiology", "radiologic", "ultrasound", "sonographer", "mri", "ct", "x ray",
+  "nuclear medicine", "catering", "food service",
+];
 
 // Tune these to taste — all one-line edits.
 //
@@ -274,6 +331,10 @@ export const FILTERS: MatchFilters = {
     "structural", "hvac", "maintenance", "packaging", "polymer", "plant",
     "facilities", "aerospace", "automotive", "technician", "machinist", "welder",
     "rn", "nurse", "nursing", "physician", "pharmacist", "therapist", "dental",
+    // Imaging and food-service tiers the hospital boards (Hackensack
+    // Meridian, NYP) put through "technologist" and "associate" — two thirds of
+    // Hackensack's would-alert list on the 2026-12-02 dry run.
+    ...CLINICAL_SUPPORT_EXCLUDES,
   ],
   // ALL US: empty allow-list = accept anything not blocked below (max first-job
   // reach). To re-narrow to Delaware, set this back to
@@ -330,6 +391,7 @@ export const LOCAL_FILTERS: MatchFilters = {
   excludeKeywords: [
     "director", "vp", "head of", "chief", "president", "svp", "evp",
     "rn", "nurse", "nursing", "physician", "pharmacist", "therapist",
+    ...CLINICAL_SUPPORT_EXCLUDES,
   ],
   allowLocations: FILTERS.allowLocations,
   blockLocations: FILTERS.blockLocations,

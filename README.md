@@ -36,15 +36,14 @@ config (companies + filters)
   matches past the first page aren't missed. One adapter covers every Workday employer — Delaware-local
   (AstraZeneca, DuPont, Solenis, W.L. Gore, Navient, WSFS Bank, M&T Bank, Corteva, ChristianaCare, Capital
   One, Vanguard, Comcast) plus big visa sponsors (NVIDIA, Salesforce, Adobe, Pfizer, GSK, Cisco, PayPal).
-  Adding one is a single line in [`src/config.ts`](src/config.ts). (iCIMS / Incyte is **unsupported** — a JS-rendered SPA
-  with no server HTML or feed; see [`src/adapters/icims.ts`](src/adapters/icims.ts).) A few tenants —
+  Adding one is a single line in [`src/config.ts`](src/config.ts). A few tenants —
   universities especially — live on the shared `wd1.myworkdaysite.com` host, where the public URL is
   `/recruiting/{tenant}/{site}` instead of `/{site}`; the optional `wdHost` field covers that (the CXS
   API path is identical), so **University of Pennsylvania** needs no separate adapter.
 - **Greenhouse + Lever adapters** — clean public board APIs. Add remote-friendly tech sponsors not on
   Workday: Affirm, Reddit, Robinhood, Datadog, Databricks, GitLab, Stripe, Airbnb, Lyft, Instacart,
   Pinterest, Dropbox, Twilio, Figma, Discord, SoFi, Chime, Asana (Greenhouse) and Spotify (Lever).
-  **111 sources across 9 ATS platforms**, plus three community job lists, the JobSpy long-tail
+  **133 sources across 14 ATS platforms / careers sites**, plus three community job lists, the JobSpy long-tail
   scraper and the job-alert inbox — each returns its complete list every run, so dedup catches
   every new posting. Adding another is one config line.
 - **Ashby adapter** — the best-shaped source here: one unauthenticated call returns the whole board
@@ -53,7 +52,27 @@ config (companies + filters)
   Perplexity, ElevenLabs, Sierra, Vanta, Linear.
 - **SmartRecruiters adapter** — public REST API, no key. These are global boards, so the adapter asks
   for `country=us` server-side (Experian: 434 roles worldwide, 37 in the US) and pages by offset.
-  Experian, NielsenIQ, Bosch.
+  Experian, NielsenIQ, Bosch, Nielsen.
+- **Five more adapters for NYC (2026-12-02)** — each reads a public, robots-allowed listing with a plain
+  GET, a pure `normalize…()` unit-tested against a fixture shaped from the live response:
+  - **iCIMS classic portals** ([`icims.ts`](src/adapters/icims.ts)) — the portal's public `/sitemap.xml`
+    lists every req in one request (title rebuilt from the URL slug, `lastmod` as the date); the job
+    page's JSON-LD `JobPosting` supplies the JD and the real city on enrichment. NYU, Hackensack
+    Meridian, Princeton.
+  - **Jibe** ([`jibe.ts`](src/adapters/jibe.ts)) — the iCIMS-owned front end; the SPA's own `/api/jobs`
+    JSON, JD inline. Rockefeller University, Albert Einstein College of Medicine, and Incyte (whose
+    Jibe site the old iCIMS stub could not read).
+  - **Clinch** ([`clinch.ts`](src/adapters/clinch.ts)) — Columbia, Teachers College, Etsy. Read from
+    the public `/sitemap.xml` only: the listing pages sit behind an AWS WAF rate rule (HTTP 202
+    challenge after a few page loads), which this monitor does not try to get past.
+  - **Avature** ([`avature.ts`](src/adapters/avature.ts)) — Bloomberg's server-rendered `SearchJobs`
+    pages, 12 cards a page.
+  - **Jane Street** and **amazon.jobs** ([`janestreet.ts`](src/adapters/janestreet.ts),
+    [`amazon.ts`](src/adapters/amazon.ts)) — each company's own public JSON (Amazon filtered
+    server-side to New York City, newest first).
+  - `locationHint` on a source appends the employer's city to a location that names no state — NYP's
+    "NYP/Weill Cornell Medical Center", NJIT's "Tiernan Hall", the iCIMS sitemap's empty location — so
+    the NYC-metro ranking can see the role ([`location-hint.ts`](src/adapters/location-hint.ts)).
 - **GitHub community-list adapter** — the one source type that isn't an employer. Curated new-grad
   lists on GitHub are rebuilt every few minutes and cover hundreds of companies this monitor will never
   have a config line for, so they run as three aggregator "sources" read straight from
@@ -191,12 +210,14 @@ config (companies + filters)
   real evidence. On the 2026-09-11 dry run it spoke to **269 of 400** alertable employers.
   See [Where the H-1B data comes from](#where-the-h-1b-data-comes-from) for the matching rules and how to
   refresh the index.
-- **Cap-exempt coverage** — **21 of the 111 sources are H-1B cap-exempt** (universities, university
+- **Cap-exempt coverage** — **35 of the 133 sources are H-1B cap-exempt** (universities, university
   hospitals, nonprofit research orgs), the single most valuable property here because those petitions
   skip the lottery: University of Delaware, Delaware Tech, ChristianaCare, Nemours (DE) · Penn, Jefferson
   Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan, Seton Hall (NJ) · Mount
-  Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation
-  (NY). `select.ts` ranks them among the viable employers (see Location tiers) and the alert tags them
+  Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation,
+  and since 2026-12 Columbia, Teachers College, NYU, Rockefeller, Albert Einstein College of Medicine,
+  NewYork-Presbyterian, Hospital for Special Surgery, SUNY Downstate, Brookhaven National Laboratory,
+  Cold Spring Harbor Laboratory (NY) · NJIT, Stevens, Princeton, Hackensack Meridian (NJ). `select.ts` ranks them among the viable employers (see Location tiers) and the alert tags them
   "✅ cap-exempt — no H-1B lottery".
 - **Ranking** (`selectAlertable`, strategy as of 2026-10-28 / 11-23: SWE first, data engineering second;
   greater NYC first, Delaware/Philly as the backup):
@@ -216,7 +237,11 @@ config (companies + filters)
 
   NYC-metro sources: Point72, MongoDB, Justworks, Zocdoc, Peloton, Jump
   Trading, Betterment, Alloy, BetterHelp, Squarespace, IMC, Cockroach Labs, Yext, Attentive, Klaviyo
-  (Greenhouse) plus American Express and BNY (Oracle CE).
+  (Greenhouse) plus American Express and BNY (Oracle CE); since 2026-12 also Bloomberg (Avature), Jane
+  Street, Tower Research, Virtu (Greenhouse), Etsy (Clinch), Mastercard (Workday), Nielsen
+  (SmartRecruiters) and Amazon's New York City roles — each picked from `data/sponsors.json` for real
+  NY/NJ H-1B approvals (Amazon 998, Bloomberg 358, Mastercard 141, Nielsen 55, Jane Street 45, Tower 23,
+  Etsy 18, Virtu 13 initial approvals FY21–23).
 - **Remote-eligibility detection** — scans the JD for role-level remote phrasing, so a role tagged to an
   HQ city but actually remote still surfaces; foreign regions ("Remote, India", UK, …) are blocked.
 - **LLM screening** — the keyword filter is now a deliberately *wide* pre-filter; Claude is the real
@@ -264,7 +289,7 @@ config (companies + filters)
   allow-list of identifying params (`jk`, `currentJobId`) while still dropping tracking ones — without
   that, every Indeed row in a run would normalize to `indeed.com/viewjob` and collapse into one.
 - Pure logic (matching, prompt building, verdict parsing, sponsorship classification, remote detection,
-  normalization, ranking, alert-email parsing) is unit-tested with Vitest (350 tests) — the API is
+  normalization, ranking, alert-email parsing) is unit-tested with Vitest (396 tests) — the API is
   mocked and no IMAP connection is opened, so `npm test` makes no network calls — with defensive
   guards against malformed API records, malformed model output and malformed email HTML.
 
