@@ -403,14 +403,14 @@ async function classifyStage(
  */
 async function trackCredit(
   credit: ClassifyOutcome["credit"],
-  held: number,
+  released: number,
 ): Promise<CreditAction> {
   if (!credit) return null; // no call this run: neither reset nor extend the streak
   try {
     const prev = (await loadSourceHealth()).get(LLM_HEALTH_SOURCE);
     const { state, action } = creditAlarm(prev, credit, new Date().toISOString());
     await saveSourceHealth([state]);
-    if (action === "escalate") await sendTelegram(creditEscalationMessage(state, held));
+    if (action === "escalate") await sendTelegram(creditEscalationMessage(state, released));
     if (action === "recovered") await sendTelegram(CREDIT_RECOVERED_MESSAGE);
     return action;
   } catch (e) {
@@ -562,7 +562,7 @@ async function main(): Promise<void> {
   // non-fatal on purpose: it still did its job for everything that isn't held
   // back. A credit outage that outlasts UNHEALTHY_AFTER runs swaps this per-run
   // warning for the once-a-day escalation (trackCredit).
-  const creditAction = await trackCredit(credit, held.size);
+  const creditAction = await trackCredit(credit, classified.held.size - held.size);
   if (warning && creditAction !== "escalate" && creditAction !== "quiet") {
     await sendTelegram(warning);
   }

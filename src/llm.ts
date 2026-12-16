@@ -287,9 +287,11 @@ export function llmFailureWarning(r: {
 }): string | null {
   if (r.failed === 0) return null;
   const n = r.held.size;
+  // On a credit outage releaseOnOutage lets every held role through unscreened,
+  // so this must not promise they come back later.
   return r.creditExhausted
-    ? `⚠️ LLM classification unavailable (credit/API error) — ${n} role(s) held back, ` +
-        `alerts are regex-only this run. Top up the Anthropic credit to resume screening.`
+    ? `⚠️ LLM classification unavailable (Anthropic credit exhausted) — ${n} role(s) released ` +
+        `unscreened, alerts are regex-only this run. Top up the Anthropic credit to resume screening.`
     : `⚠️ LLM classification partly failed (${r.failed} call(s)) — ${n} role(s) held back ` +
         `for the next run; the alerts below are regex-only.`;
 }
@@ -351,24 +353,28 @@ export function creditAlarm(
   return { state, action: newDay ? "escalate" : "quiet" };
 }
 
-/** The once-a-day escalation. Says what is lost, what to do, and why the run is red. */
-export function creditEscalationMessage(state: HealthState, held: number): string {
+/**
+ * The once-a-day escalation. Says what is lost, what to do, and why the run is
+ * red. `released` is how many best-fit roles went out unscreened this run.
+ */
+export function creditEscalationMessage(state: HealthState, released: number): string {
   const since = state.lastOkAt
     ? `last worked ${todayLabelNY(Date.parse(state.lastOkAt))}`
     : "down since before this alarm existed";
   return [
     `🚨🚨 LLM SCREENING IS DOWN — Anthropic credit exhausted, ` +
       `${state.consecutiveFailures} runs in a row (${since}).`,
-    `${held} best-fit role(s) (NYC, cap-exempt, DE-local, remote-US) are held back and NOT alerted. ` +
-      `They come back once credit is restored — unless they age out first (14 days; Indeed 72h).`,
+    `${released} best-fit role(s) (NYC, cap-exempt, DE-local, remote-US) went out unscreened this run: ` +
+      `regex-only alerts, no LLM verdict, and they will not be screened later.`,
     `Fix: console.anthropic.com → Settings → Billing → buy credits. The API key is fine.`,
     `This run is marked FAILED on purpose. This message repeats once a day until fixed.`,
   ].join("\n\n");
 }
 
 export const CREDIT_RECOVERED_MESSAGE =
-  "🟢 LLM screening is back — Anthropic credit restored. Held-back roles are being " +
-  "screened again, best-fit first, up to the per-run ceiling.";
+  "🟢 LLM screening is back — Anthropic credit restored. New roles are screened again, " +
+  "best-fit first, up to the per-run ceiling. Roles that went out unscreened during the " +
+  "outage are not re-screened.";
 
 interface OneResult {
   verdict: LlmVerdict | null;
