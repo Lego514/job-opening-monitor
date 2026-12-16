@@ -40,6 +40,30 @@ describe("matches", () => {
     // "ct" is whole-word: it must not catch "Contract" / "Product" / "Architect".
     expect(matches(mk("Product Data Analyst, Contract", "New York, NY"), LOCAL_FILTERS)).toBe(true);
   });
+  // A postdoc needs a PhD; Ray has an MS. 74 postdoc postings (70 distinct titles)
+  // reached monitor_seen_jobs by 2026-12-16 through the "researcher" /
+  // "associate" / "scientist" includes.
+  it("excludes postdocs in both nets, in every spelling", () => {
+    for (const t of [
+      "Postdoctoral Researcher - AI for Earth System Sciences",
+      "Postdoctoral Research Associate - Robotics",
+      "PostDoctoral Associate in Artificial Intelligence/Machine Learning and Data Science",
+      "Postdoc Associate -Pharmacology & Toxicology",
+      "Post-Doctoral Research Scientist",
+      "Post Doctoral Researcher, Machine Learning",
+      "Post-doc Associate, Computational Biology",
+      "Postdoctorate Research Associate",
+      "Post Doctorate Researcher, Data Science",
+    ]) {
+      expect(matches(mk(t, "Remote"))).toBe(false);
+      expect(matches(mk(t, "New York, NY"), LOCAL_FILTERS)).toBe(false);
+    }
+  });
+  it("keeps research roles that are not postdocs", () => {
+    expect(matches(mk("Machine Learning Researcher", "New York, NY"), LOCAL_FILTERS)).toBe(true);
+    expect(matches(mk("Research Associate, Data Science", "Remote"))).toBe(true);
+    expect(matches(mk("Doctoral Researcher, Data Science", "Remote"))).toBe(true); // "doctoral" alone is not a postdoc
+  });
   it("still excludes unmistakably executive titles by whole word", () => {
     expect(matches(mk("Director of Data Analytics", "Delaware"))).toBe(false);
     expect(matches(mk("Chief Data Scientist", "Remote"))).toBe(false);
