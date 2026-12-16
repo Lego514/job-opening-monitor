@@ -27,7 +27,8 @@ for (const c of COMPANIES) {
     }
     if (r.ok) console.log(`✓  ${c.name}: HTTP ${r.status} (${total} for "analyst")`);
     else {
-      console.log(`✗  ${c.name}: HTTP ${r.status}`);
+      const why = r.headers.get("cf-mitigated") === "challenge" ? " (blocked by a Cloudflare bot challenge)" : "";
+      console.log(`✗  ${c.name}: HTTP ${r.status}${why}`);
       bad++;
     }
   } catch (e) {

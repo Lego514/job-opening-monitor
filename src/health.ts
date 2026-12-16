@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isBotChallenge } from "./polite";
 
 // Per-source health: how fast each of the 115 sources answers, and when one
 // fails, which layer failed. "Workday X: FAILED" used to be all a run said, and
@@ -15,6 +16,7 @@ export type FailureLayer =
   | "tls" // connected, but the certificate or handshake failed
   | "timeout" // connected, but no complete answer before our deadline
   | "rate_limited" // HTTP 429
+  | "blocked" // a bot challenge (Cloudflare `cf-mitigated: challenge`): waiting won't clear it
   | "http_4xx" // the server answered with a client error (moved, gone, forbidden)
   | "http_5xx" // the server answered with a server error
   | "parse" // a 2xx answer whose body was not what the adapter expected
@@ -67,6 +69,8 @@ export function layerForStatus(status: number): FailureLayer | null {
  * source received, for adapters whose error message doesn't carry it.
  */
 export function classifyFailure(e: unknown, lastStatus?: number): FailureLayer {
+  // Before the status: a challenge also says "HTTP 429", but it isn't a rate limit.
+  if ((e as { name?: unknown })?.name === "BlockedError") return "blocked";
   const codes = codesOf(e);
   if (codes.some((c) => DNS_CODES.has(c))) return "dns";
   if (codes.some(isTlsCode)) return "tls";
@@ -118,7 +122,7 @@ export function instrumentFetch(): void {
     const start = performance.now();
     try {
       const res = await original(input, init);
-      const layer = layerForStatus(res.status) ?? undefined;
+      const layer = isBotChallenge(res) ? "blocked" : (layerForStatus(res.status) ?? undefined);
       records.push({ source, ms: performance.now() - start, status: res.status, layer });
       return res;
     } catch (e) {

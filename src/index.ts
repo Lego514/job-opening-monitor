@@ -440,7 +440,12 @@ async function main(): Promise<void> {
     const d = postedDays(p.postedOn);
     return d == null || d <= MAX_AGE_DAYS;
   });
-  await enrichAll(recent);
+  // A live or seed run drops everything already in `seen` right after this, so
+  // their JDs were fetched for nothing: on 2026-12-14 only 956 of 2,508 matches
+  // were new, yet every one got a detail request, and Greenhouse answered 598 of
+  // them with 429. A dry run has no `seen` (empty set), so it enriches everything.
+  const seen = DRY_RUN ? new Set<string>() : await loadSeenKeys();
+  await enrichAll(recent.filter((p) => !seen.has(postingKey(p))));
   // Re-check location against the real cities resolved from each JD; keep roles
   // the JD marks as remote-eligible regardless of their tagged city.
   const matchedList = recent.filter((p) => {
@@ -487,7 +492,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  const seen = await loadSeenKeys();
   const fresh = matchedList.filter((p) => !seen.has(postingKey(p)));
 
   if (SEED) {
