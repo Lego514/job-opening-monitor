@@ -352,6 +352,52 @@ describe("titleLooksSenior / outOfReach — the guard for postings with no verdi
     ]) expect(titleLooksSenior(t)).toBe(false);
   });
 
+  // "Fellow" is two different things. Titles seen by 2026-12-16 (monitor_seen_jobs):
+  // a company RANK above principal when the title starts with it (AMD-style
+  // "Fellow, Software Development Engineering"), and an early-career PROGRAM
+  // when it follows the role ("Software Engineer Fellow"). Postdoctoral fellows
+  // need a PhD and were dropped before this change, so they still are.
+  it("flags a Fellow rank, a Technical Fellow and a postdoctoral fellow", () => {
+    for (const t of [
+      "Fellow, Software Development Engineering",
+      "Fellow Firmware Engineering",
+      "Fellow, Software Engineering- Infrastructure",
+      "Technical Fellow, AI Platform",
+      "Postdoctoral Fellow/Research Scientist",
+      "Associate Scientist, Postdoctoral Fellow – AI/ML and Agentic AI for Drug Discovery",
+      "Associate Scientist, Postdoctoral Research Fellow, AI-Guided Functional Immunology",
+      // the rank behind a prefix — the bare "fellow" used to catch these
+      "AMD - Fellow, Software Development Engineering",
+      "[Remote] Fellow, Firmware Engineering",
+      "Corporate Fellow, Silicon Design",
+      // every spelling of a postdoctoral fellow, in either order
+      "Post-Doctoral Fellow, Neuroscience",
+      "Post Doctoral Research Fellow",
+      "Research Fellow (Postdoc), Genomics",
+    ]) expect(titleLooksSenior(t)).toBe(true);
+  });
+
+  it("keeps fellowship programs for early-career people", () => {
+    for (const t of [
+      "Software Engineer Fellow",
+      "Data Scientist Fellow",
+      "Graduate Fellow - AI & Knowledge Management",
+      "Associate Research Fellow",
+      "Rainmaker Fellow, Machine Learning",
+      "Machine Learning Fellow - Human Frontier Collective (US)",
+      "NextStay Fellow, Tech Ops & Programs",
+      "Fellowship Program Engineer", // \b keeps "fellowship" out
+    ]) expect(titleLooksSenior(t)).toBe(false);
+  });
+
+  it("alerts on an unscreened fellowship program but not on a Fellow rank", () => {
+    const out = selectAlertable(
+      [unscreened("Fellow, Software Development Engineering"), unscreened("Software Engineer Fellow")],
+      { skipNoSponsorship: false },
+    );
+    expect(out.map((p) => p.id)).toEqual(["Software Engineer Fellow"]);
+  });
+
   it("drops an unscreened senior role from the alerts", () => {
     const out = selectAlertable(
       [unscreened("Engineering Manager, Enterprise"), unscreened("Software Engineer, New Grad")],
