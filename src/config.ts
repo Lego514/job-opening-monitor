@@ -63,7 +63,6 @@ export const COMPANIES: CompanySource[] = [
   { name: "Scale AI", ats: "greenhouse", ghToken: "scaleai", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Brex", ats: "greenhouse", ghToken: "brex", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Fivetran", ats: "greenhouse", ghToken: "fivetran", everifyGuess: "Yes", sponsorsGuess: "Yes" },
-  { name: "Thoughtworks", ats: "greenhouse", ghToken: "thoughtworks", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Gusto", ats: "greenhouse", ghToken: "gusto", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Faire", ats: "greenhouse", ghToken: "faire", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Carta", ats: "greenhouse", ghToken: "carta", everifyGuess: "Yes", sponsorsGuess: "Yes" },
@@ -100,12 +99,16 @@ export const COMPANIES: CompanySource[] = [
   { name: "Warp", ats: "ashby", ashbyToken: "warp", everifyGuess: "Yes", sponsorsGuess: "Yes" },  // 19 NYC
   { name: "OpenAI", ats: "ashby", ashbyToken: "openai", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Notion", ats: "ashby", ashbyToken: "notion", everifyGuess: "Yes", sponsorsGuess: "Yes" },
-  { name: "Cursor", ats: "ashby", ashbyToken: "cursor", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Perplexity", ats: "ashby", ashbyToken: "perplexity", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "ElevenLabs", ats: "ashby", ashbyToken: "elevenlabs", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Sierra", ats: "ashby", ashbyToken: "sierra", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Vanta", ats: "ashby", ashbyToken: "vanta", everifyGuess: "Yes", sponsorsGuess: "Yes" },
   { name: "Linear", ats: "ashby", ashbyToken: "linear", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Moved off Greenhouse (its board now 404s). thoughtworks.com/careers reads
+  // /rest/careersv2/jobs, whose ids all match this Ashby board (52 of 52, 2026-12-16).
+  { name: "Thoughtworks", ats: "ashby", ashbyToken: "thoughtworks", everifyGuess: "Yes", sponsorsGuess: "Yes" },
+  // Cursor removed 2026-12-16: its Ashby board 404s and cursor.com/careers lists
+  // no open roles ("Cursor is now Grok Build"). Re-add from that page if it hires again.
   // SmartRecruiters employers. Global boards, so the adapter asks for country=us
   // server-side (Experian: 434 roles worldwide, 37 in the US).
   { name: "Experian", ats: "smartrecruiters", srCompany: "Experian", everifyGuess: "Yes", sponsorsGuess: "Yes" },
