@@ -56,21 +56,18 @@ const FELLOW_RANK = new RegExp(
   String.raw`(?:^|[-–—:|\]]\s*)fellow\b|\b(?:technical|corporate) fellow\b`,
   "i",
 );
-// A postdoctoral fellow needs a PhD and was caught by the bare "fellow" before,
-// so any title with both words stays caught, in any spelling or order.
-const FELLOW_WORD = new RegExp(String.raw`\bfellow\b`, "i");
-const POSTDOC_WORD = new RegExp(String.raw`\bpost[-\s]?doc`, "i");
-
-/** A rank called "Fellow", or a postdoctoral fellowship. */
-function fellowBeyondNewGrad(title: string): boolean {
-  return FELLOW_RANK.test(title) || (FELLOW_WORD.test(title) && POSTDOC_WORD.test(title));
-}
+// A postdoc needs a PhD, so it is beyond a new MS grad whatever it is called.
+// The match stage drops these too (POSTDOC_EXCLUDES in config.ts); this catches
+// candidates saved before that, for the digest and the weekly report.
+// Any hyphen or dash, since some ATSs send U+2011 / U+2013 in titles.
+const POSTDOC = new RegExp(String.raw`\bpost[-\u2010-\u2015\s]?doc(?:s|toral|torate)?\b`, "i");
 
 /** Does the title alone say this role is beyond a new grad? */
 export function titleLooksSenior(title: string): boolean {
+  if (POSTDOC.test(title)) return true;
   // Capital One's "Senior Associate" is an early-career tier, not a senior role.
   if (SENIOR_ASSOCIATE.test(title)) return false;
-  return SENIOR_TITLE.test(title) || fellowBeyondNewGrad(title);
+  return SENIOR_TITLE.test(title) || FELLOW_RANK.test(title);
 }
 
 /**

@@ -272,6 +272,18 @@ const CLINICAL_SUPPORT_EXCLUDES = [
   "nuclear medicine", "catering", "food service",
 ];
 
+// Postdocs need a PhD; Ray has an MS. 74 postdoc postings (70 distinct titles)
+// reached monitor_seen_jobs by 2026-12-16 through the "researcher" / "associate"
+// / "scientist" includes, and each one cost an LLM call to reject (or, with no
+// verdict, went out as an alert). Whole-word, so every ASCII spelling is listed;
+// a Unicode-hyphen spelling ("Post‑doctoral") falls through to the LLM, which is
+// told a PhD role is not open to him, and to titleLooksSenior in select.ts.
+const POSTDOC_EXCLUDES = [
+  "postdoc", "postdocs", "postdoctoral", "postdoctorate",
+  "post-doc", "post-doctoral", "post-doctorate",
+  "post doc", "post doctoral", "post doctorate",
+];
+
 // Tune these to taste — all one-line edits.
 //
 // Since the LLM stage (src/llm.ts) landed, this is a WIDE pre-filter, not the
@@ -335,6 +347,7 @@ export const FILTERS: MatchFilters = {
     // Meridian, NYP) put through "technologist" and "associate" — two thirds of
     // Hackensack's would-alert list on the 2026-12-02 dry run.
     ...CLINICAL_SUPPORT_EXCLUDES,
+    ...POSTDOC_EXCLUDES,
   ],
   // ALL US: empty allow-list = accept anything not blocked below (max first-job
   // reach). To re-narrow to Delaware, set this back to
@@ -392,6 +405,7 @@ export const LOCAL_FILTERS: MatchFilters = {
     "director", "vp", "head of", "chief", "president", "svp", "evp",
     "rn", "nurse", "nursing", "physician", "pharmacist", "therapist",
     ...CLINICAL_SUPPORT_EXCLUDES,
+    ...POSTDOC_EXCLUDES,
   ],
   allowLocations: FILTERS.allowLocations,
   blockLocations: FILTERS.blockLocations,

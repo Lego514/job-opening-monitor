@@ -377,6 +377,29 @@ describe("titleLooksSenior / outOfReach — the guard for postings with no verdi
     ]) expect(titleLooksSenior(t)).toBe(true);
   });
 
+  // The match stage now drops postdocs, but candidates saved before that (and
+  // anything that reaches the digest or weekly report another way) still have
+  // to be caught here when there is no verdict.
+  it("flags every postdoc, not only postdoctoral fellows", () => {
+    for (const t of [
+      "Postdoctoral Researcher",
+      "Postdoctoral Research Associate - Engineering",
+      "PostDoctoral Associate in Artificial Intelligence",
+      "Post-doc Associate, Computational Biology",
+      "Post Doctoral Research Scientist",
+      "Postdocs in Machine Learning",
+      "Post-doctorate Research Scientist",
+      "Post\u2011doctoral Researcher", // non-breaking hyphen, as some ATSs send it
+      "Post\u2013doc Associate", // en dash
+      "Senior Associate, Postdoctoral Research", // the Senior Associate exemption must not win
+    ]) expect(titleLooksSenior(t)).toBe(true);
+  });
+
+  it("does not mistake other post- and doc- words for a postdoc", () => {
+    for (const t of ["Post-Sales Engineer", "Documentation Analyst", "Doctoral Intern, Data Science"])
+      expect(titleLooksSenior(t)).toBe(false);
+  });
+
   it("keeps fellowship programs for early-career people", () => {
     for (const t of [
       "Software Engineer Fellow",
