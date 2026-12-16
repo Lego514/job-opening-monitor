@@ -750,7 +750,10 @@ fetch would cost minutes per run anyway).
   title field. Adding one would fix alert titles for iCIMS (and future sitemap adapters).
 - **Seen in passing, not fixed here (existing sources):** Thoughtworks' Greenhouse board
   (`thoughtworks`) and Cursor's Ashby board (`cursor`) both return **HTTP 404** now — they have moved
-  ATS; re-identify from their careers pages. Drexel, Seton Hall and Swarthmore (PageUp/Playwright)
+  ATS; re-identify from their careers pages. *(Fixed 2026-12-16: Thoughtworks is on Ashby as
+  `thoughtworks` — its careers page's `/rest/careersv2/jobs` ids all match that board; Cursor was
+  removed, its careers page lists no open roles. `test/config.test.ts` now fails any source whose
+  `ats` lacks its board id or still carries another ATS's.)* Drexel, Seton Hall and Swarthmore (PageUp/Playwright)
   timed out in `waitForSelector` on both dry runs, and Spotify's Lever call timed out once. And every Workday tenant answered **HTTP 429** to its
   first search term ("software engineer") from this residential IP after a morning of probing — the
   per-term catch kept the other three terms, but those runs under-count Workday SWE roles. Worth a
