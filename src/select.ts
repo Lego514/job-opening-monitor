@@ -38,16 +38,39 @@ export function llmRejects(p: Posting): boolean {
 // old title rule has to come back, or "Staff+ Software Engineer" and
 // "Engineering Manager" lead the queue.
 const SENIOR_TITLE = new RegExp(
-  String.raw`\b(?:senior|sr|staff|principal|lead|manager|director|head|vp|vice president|architect|distinguished|fellow)\b`,
+  String.raw`\b(?:senior|sr|staff|principal|lead|manager|director|head|vp|vice president|architect|distinguished)\b`,
   "i",
 );
 const SENIOR_ASSOCIATE = new RegExp(String.raw`\bsenior associate\b`, "i");
+// "Fellow" is two different things, so a bare "fellow" can't be in SENIOR_TITLE.
+// Of the 16 "fellow" titles in monitor_seen_jobs on 2026-12-16, the ones that
+// START with it are a rank above principal (AMD's "Fellow, Software Development
+// Engineering"), while the ones where it follows the role are early-career
+// programs ("Software Engineer Fellow", "Graduate Fellow") that must reach Ray.
+// "Starts with" allows a prefix cut off by a separator ("AMD - Fellow, …",
+// "[Remote] Fellow …"); a plain space does not count, or "Rainmaker Fellow,
+// Machine Learning" would read as a rank. Known miss: ranks named with a
+// leading word, like Raytheon's "Engineering Fellow" — that spelling is also a
+// program title elsewhere ("Software Engineering Fellow").
+const FELLOW_RANK = new RegExp(
+  String.raw`(?:^|[-–—:|\]]\s*)fellow\b|\b(?:technical|corporate) fellow\b`,
+  "i",
+);
+// A postdoctoral fellow needs a PhD and was caught by the bare "fellow" before,
+// so any title with both words stays caught, in any spelling or order.
+const FELLOW_WORD = new RegExp(String.raw`\bfellow\b`, "i");
+const POSTDOC_WORD = new RegExp(String.raw`\bpost[-\s]?doc`, "i");
+
+/** A rank called "Fellow", or a postdoctoral fellowship. */
+function fellowBeyondNewGrad(title: string): boolean {
+  return FELLOW_RANK.test(title) || (FELLOW_WORD.test(title) && POSTDOC_WORD.test(title));
+}
 
 /** Does the title alone say this role is beyond a new grad? */
 export function titleLooksSenior(title: string): boolean {
   // Capital One's "Senior Associate" is an early-career tier, not a senior role.
   if (SENIOR_ASSOCIATE.test(title)) return false;
-  return SENIOR_TITLE.test(title);
+  return SENIOR_TITLE.test(title) || fellowBeyondNewGrad(title);
 }
 
 /**
