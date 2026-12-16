@@ -1,4 +1,5 @@
 import { type CompanySource, type Posting } from "../types";
+import { BlockedError, discard, isBotChallenge, politeFetch } from "../polite";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; job-opening-monitor)";
 
@@ -63,7 +64,7 @@ export async function fetchWorkday(c: CompanySource, searchText: string): Promis
   const endpoint = `https://${workdayHost(c)}/wday/cxs/${c.tenant}/${c.site}/jobs`;
   const out: Posting[] = [];
   for (let offset = 0; offset < MAX_RESULTS; offset += PAGE) {
-    const res = await fetch(endpoint, {
+    const res = await politeFetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -71,15 +72,23 @@ export async function fetchWorkday(c: CompanySource, searchText: string): Promis
         "User-Agent": USER_AGENT,
       },
       body: JSON.stringify({ appliedFacets: {}, limit: PAGE, offset, searchText }),
-      signal: AbortSignal.timeout(20_000),
     });
-    if (!res.ok) throw new Error(`Workday ${c.name} HTTP ${res.status}`);
+    if (!res.ok) {
+      await discard(res);
+      if (isBotChallenge(res)) throw blocked(`Workday ${c.name}`, res);
+      throw new Error(`Workday ${c.name} HTTP ${res.status}`);
+    }
     const data = (await res.json()) as WorkdayResponse;
     const page = normalizeWorkday(c, data);
     out.push(...page);
     if (page.length === 0 || offset + PAGE >= (data.total ?? 0)) break;
   }
   return out;
+}
+
+/** The error for a Cloudflare challenge page where the CXS JSON should be. */
+export function blocked(what: string, res: Response): BlockedError {
+  return new BlockedError(`${what} blocked by a Cloudflare bot challenge (HTTP ${res.status})`);
 }
 
 interface WorkdayDetailResponse {
@@ -122,11 +131,14 @@ export function workdayDetailUrl(jobUrl: string): string {
 }
 
 export async function fetchJobDetail(jobUrl: string): Promise<JobDetail> {
-  const res = await fetch(workdayDetailUrl(jobUrl), {
+  const res = await politeFetch(workdayDetailUrl(jobUrl), {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`Workday detail HTTP ${res.status}`);
+  if (!res.ok) {
+    await discard(res);
+    if (isBotChallenge(res)) throw blocked("Workday detail", res);
+    throw new Error(`Workday detail HTTP ${res.status}`);
+  }
   const info = ((await res.json()) as WorkdayDetailResponse).jobPostingInfo ?? {};
   const description = (info.jobDescription ?? "")
     .replace(/<[^>]+>/g, " ")

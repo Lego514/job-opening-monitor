@@ -272,7 +272,8 @@ Every run measures each source, not just whether it returned postings:
   | `tcp` | refused, reset, unreachable, or connect timeout | their outage, or the runner's IP is blocked |
   | `tls` | certificate or handshake failure | wait, or report it to them |
   | `timeout` | connected, but no full answer before our deadline | raise the timeout or page smaller |
-  | `rate_limited` | HTTP 429 | slow down or space out requests |
+  | `rate_limited` | HTTP 429 | slow down or space out requests. Greenhouse and Workday are paced and retried (Retry-After honoured); a group that spends its 3-minute wait budget is paused for the rest of the run, see `src/polite.ts` |
+  | `blocked` | a Cloudflare bot challenge (`cf-mitigated: challenge`, usually HTTP 429) | not a rate limit: waiting does not help, and the monitor does not impersonate a browser to get past it. Use the employer's email job alerts instead |
   | `http_4xx` / `http_5xx` | the server answered with an error | 4xx: the tenant/token changed; 5xx: their outage |
   | `parse` | a good status, but not the expected body | the API changed shape; update the adapter |
 

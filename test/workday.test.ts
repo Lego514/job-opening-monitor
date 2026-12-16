@@ -1,11 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   normalizeWorkday,
   workdayHost,
   workdayPublicPrefix,
   workdayDetailUrl,
+  fetchWorkday,
+  fetchJobDetail,
   type WorkdayResponse,
 } from "../src/adapters/workday";
+import { BlockedError } from "../src/polite";
 import { type CompanySource } from "../src/types";
 
 const az: CompanySource = {
@@ -128,5 +131,34 @@ describe("workdayDetailUrl", () => {
         "https://wd1.myworkdaysite.com/en-US/recruiting/upenn/careers-at-penn/job/X/Y_JR2",
       ),
     ).toBe("https://wd1.myworkdaysite.com/wday/cxs/upenn/careers-at-penn/job/X/Y_JR2");
+  });
+});
+
+describe("Workday behind a bot challenge", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const challenge = () =>
+    new Response("<!DOCTYPE html>", {
+      status: 429,
+      headers: { "cf-mitigated": "challenge", "content-type": "text/html" },
+    });
+
+  it("fetchWorkday throws BlockedError, without retrying", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(challenge());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchWorkday(az, "analyst")).rejects.toBeInstanceOf(BlockedError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetchJobDetail throws BlockedError too", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(challenge()));
+    await expect(
+      fetchJobDetail("https://astrazeneca.wd3.myworkdayjobs.com/Careers/job/X/Data-Analyst_R-1"),
+    ).rejects.toBeInstanceOf(BlockedError);
+  });
+
+  it("still reports a plain error status the old way", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 422 })));
+    await expect(fetchWorkday(az, "analyst")).rejects.toThrow("Workday AstraZeneca HTTP 422");
   });
 });

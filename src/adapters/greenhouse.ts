@@ -1,5 +1,6 @@
 import { type CompanySource, type Posting } from "../types";
-import { type JobDetail } from "./workday";
+import { blocked, type JobDetail } from "./workday";
+import { discard, isBotChallenge, politeFetch } from "../polite";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; job-opening-monitor)";
 const API = "https://boards-api.greenhouse.io/v1/boards";
@@ -34,11 +35,14 @@ export function normalizeGreenhouse(c: CompanySource, raw: GreenhouseList): Post
  * so we pull the list and filter by title client-side). One request per company.
  */
 export async function fetchGreenhouse(c: CompanySource): Promise<Posting[]> {
-  const res = await fetch(`${API}/${c.ghToken}/jobs`, {
+  const res = await politeFetch(`${API}/${c.ghToken}/jobs`, {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`Greenhouse ${c.name} HTTP ${res.status}`);
+  if (!res.ok) {
+    await discard(res);
+    if (isBotChallenge(res)) throw blocked(`Greenhouse ${c.name}`, res);
+    throw new Error(`Greenhouse ${c.name} HTTP ${res.status}`);
+  }
   return normalizeGreenhouse(c, (await res.json()) as GreenhouseList);
 }
 
@@ -60,11 +64,14 @@ interface GreenhouseDetail {
 
 /** Fetch one Greenhouse job's full description (plain text) + location. */
 export async function fetchGreenhouseDetail(apiUrl: string): Promise<JobDetail> {
-  const res = await fetch(apiUrl, {
+  const res = await politeFetch(apiUrl, {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`Greenhouse detail HTTP ${res.status}`);
+  if (!res.ok) {
+    await discard(res);
+    if (isBotChallenge(res)) throw blocked("Greenhouse detail", res);
+    throw new Error(`Greenhouse detail HTTP ${res.status}`);
+  }
   const d = (await res.json()) as GreenhouseDetail;
   const description = decodeEntities(d.content ?? "")
     .replace(/<[^>]+>/g, " ")
