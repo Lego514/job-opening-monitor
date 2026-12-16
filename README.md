@@ -3,9 +3,10 @@
 A scheduled pipeline that watches target employers' career systems, detects **new** roles matching my
 filters within minutes, and alerts me on **Telegram + email**. Built as the top-of-funnel automation for
 my [job tracker](../job-application-tracker) — being among the first applicants matters when you're job
-hunting on an OPT clock. A second, **daily** job turns that stream into a five-item **apply queue** at
-08:00 ET and writes *those* five into the tracker's Wishlist — see
-[The daily apply queue](#the-daily-apply-queue).
+hunting on an OPT clock. Every **Monday** a second job turns that stream into a **company report**: the
+greater-NYC employers hiring new-grad SWE / data engineering that week *and* able to sponsor — see
+[The weekly NYC company report](#the-weekly-nyc-company-report). A local-only overlay adds "…and you
+already know someone there". (The older daily five-item apply queue still exists, manual-dispatch only.)
 
 ![stack](https://img.shields.io/badge/stack-Node%20%2B%20TypeScript-2f5bea) ![deps](https://img.shields.io/badge/runtime%20deps-4-1a9d6a) ![schedule](https://img.shields.io/badge/runs-GitHub%20Actions%20cron-697586)
 
@@ -36,15 +37,14 @@ config (companies + filters)
   matches past the first page aren't missed. One adapter covers every Workday employer — Delaware-local
   (AstraZeneca, DuPont, Solenis, W.L. Gore, Navient, WSFS Bank, M&T Bank, Corteva, ChristianaCare, Capital
   One, Vanguard, Comcast) plus big visa sponsors (NVIDIA, Salesforce, Adobe, Pfizer, GSK, Cisco, PayPal).
-  Adding one is a single line in [`src/config.ts`](src/config.ts). (iCIMS / Incyte is **unsupported** — a JS-rendered SPA
-  with no server HTML or feed; see [`src/adapters/icims.ts`](src/adapters/icims.ts).) A few tenants —
+  Adding one is a single line in [`src/config.ts`](src/config.ts). A few tenants —
   universities especially — live on the shared `wd1.myworkdaysite.com` host, where the public URL is
   `/recruiting/{tenant}/{site}` instead of `/{site}`; the optional `wdHost` field covers that (the CXS
   API path is identical), so **University of Pennsylvania** needs no separate adapter.
 - **Greenhouse + Lever adapters** — clean public board APIs. Add remote-friendly tech sponsors not on
   Workday: Affirm, Reddit, Robinhood, Datadog, Databricks, GitLab, Stripe, Airbnb, Lyft, Instacart,
   Pinterest, Dropbox, Twilio, Figma, Discord, SoFi, Chime, Asana (Greenhouse) and Spotify (Lever).
-  **111 sources across 9 ATS platforms**, plus three community job lists, the JobSpy long-tail
+  **133 sources across 14 ATS platforms / careers sites**, plus three community job lists, the JobSpy long-tail
   scraper and the job-alert inbox — each returns its complete list every run, so dedup catches
   every new posting. Adding another is one config line.
 - **Ashby adapter** — the best-shaped source here: one unauthenticated call returns the whole board
@@ -53,7 +53,27 @@ config (companies + filters)
   Perplexity, ElevenLabs, Sierra, Vanta, Linear.
 - **SmartRecruiters adapter** — public REST API, no key. These are global boards, so the adapter asks
   for `country=us` server-side (Experian: 434 roles worldwide, 37 in the US) and pages by offset.
-  Experian, NielsenIQ, Bosch.
+  Experian, NielsenIQ, Bosch, Nielsen.
+- **Five more adapters for NYC (2026-12-02)** — each reads a public, robots-allowed listing with a plain
+  GET, a pure `normalize…()` unit-tested against a fixture shaped from the live response:
+  - **iCIMS classic portals** ([`icims.ts`](src/adapters/icims.ts)) — the portal's public `/sitemap.xml`
+    lists every req in one request (title rebuilt from the URL slug, `lastmod` as the date); the job
+    page's JSON-LD `JobPosting` supplies the JD and the real city on enrichment. NYU, Hackensack
+    Meridian, Princeton.
+  - **Jibe** ([`jibe.ts`](src/adapters/jibe.ts)) — the iCIMS-owned front end; the SPA's own `/api/jobs`
+    JSON, JD inline. Rockefeller University, Albert Einstein College of Medicine, and Incyte (whose
+    Jibe site the old iCIMS stub could not read).
+  - **Clinch** ([`clinch.ts`](src/adapters/clinch.ts)) — Columbia, Teachers College, Etsy. Read from
+    the public `/sitemap.xml` only: the listing pages sit behind an AWS WAF rate rule (HTTP 202
+    challenge after a few page loads), which this monitor does not try to get past.
+  - **Avature** ([`avature.ts`](src/adapters/avature.ts)) — Bloomberg's server-rendered `SearchJobs`
+    pages, 12 cards a page.
+  - **Jane Street** and **amazon.jobs** ([`janestreet.ts`](src/adapters/janestreet.ts),
+    [`amazon.ts`](src/adapters/amazon.ts)) — each company's own public JSON (Amazon filtered
+    server-side to New York City, newest first).
+  - `locationHint` on a source appends the employer's city to a location that names no state — NYP's
+    "NYP/Weill Cornell Medical Center", NJIT's "Tiernan Hall", the iCIMS sitemap's empty location — so
+    the NYC-metro ranking can see the role ([`location-hint.ts`](src/adapters/location-hint.ts)).
 - **GitHub community-list adapter** — the one source type that isn't an employer. Curated new-grad
   lists on GitHub are rebuilt every few minutes and cover hundreds of companies this monitor will never
   have a config line for, so they run as three aggregator "sources" read straight from
@@ -191,20 +211,38 @@ config (companies + filters)
   real evidence. On the 2026-09-11 dry run it spoke to **269 of 400** alertable employers.
   See [Where the H-1B data comes from](#where-the-h-1b-data-comes-from) for the matching rules and how to
   refresh the index.
-- **Cap-exempt coverage** — **21 of the 111 sources are H-1B cap-exempt** (universities, university
+- **Cap-exempt coverage** — **35 of the 133 sources are H-1B cap-exempt** (universities, university
   hospitals, nonprofit research orgs), the single most valuable property here because those petitions
   skip the lottery: University of Delaware, Delaware Tech, ChristianaCare, Nemours (DE) · Penn, Jefferson
   Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan, Seton Hall (NJ) · Mount
-  Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation
-  (NY). `select.ts` ranks them second only to Delaware-local roles and the alert tags them
+  Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation,
+  and since 2026-12 Columbia, Teachers College, NYU, Rockefeller, Albert Einstein College of Medicine,
+  NewYork-Presbyterian, Hospital for Special Surgery, SUNY Downstate, Brookhaven National Laboratory,
+  Cold Spring Harbor Laboratory (NY) · NJIT, Stevens, Princeton, Hackensack Meridian (NJ). `select.ts` ranks them among the viable employers (see Location tiers) and the alert tags them
   "✅ cap-exempt — no H-1B lottery".
-- **Location tiers** — alerts are ordered DE-local > cap-exempt > NYC metro > higher wage > fresher.
-  Delaware is the top choice and gets a wider role filter (`LOCAL_FILTERS`, senior titles included); NYC
-  is the second-choice metro and keeps the strict entry-level filter, so adding it widened the net
-  without flooding the alerts. Cap-exempt deliberately outranks the NYC preference — skipping the H-1B
-  lottery beats a preferred city. NYC-metro sources: Point72, MongoDB, Justworks, Zocdoc, Peloton, Jump
+- **Ranking** (`selectAlertable`, strategy as of 2026-10-28 / 11-23: SWE first, data engineering second;
+  greater NYC first, Delaware/Philly as the backup):
+  1. dead ends last (JD rules out sponsorship, or the LLM reads the role as out of reach);
+  2. **viable employers first** — cap-exempt, or real USCIS H-1B approvals on file. This sits *above*
+     location on purpose: the plan is "NYC cap-exempt, then NYC companies with a new-grad sponsorship
+     record — no record, don't apply", so an unproven NYC employer is worth less than a cap-exempt one
+     in Delaware;
+  3. location: NYC metro > DE/Philly > remote-US > elsewhere;
+  4. cap-exempt before cap-subject;
+  5. role family: SWE > data engineering > ML > data analyst > other (the LLM's verdict, or the title
+     when a posting has none);
+  6. higher wage (wage-weighted lottery), then fresher.
+
+  Both target regions get the wider role filter (`LOCAL_FILTERS`, senior titles included). Until
+  2026-12 the order was DE-local > cap-exempt > NYC, from the July "80% data analyst, Delaware" plan.
+
+  NYC-metro sources: Point72, MongoDB, Justworks, Zocdoc, Peloton, Jump
   Trading, Betterment, Alloy, BetterHelp, Squarespace, IMC, Cockroach Labs, Yext, Attentive, Klaviyo
-  (Greenhouse) plus American Express and BNY (Oracle CE).
+  (Greenhouse) plus American Express and BNY (Oracle CE); since 2026-12 also Bloomberg (Avature), Jane
+  Street, Tower Research, Virtu (Greenhouse), Etsy (Clinch), Mastercard (Workday), Nielsen
+  (SmartRecruiters) and Amazon's New York City roles — each picked from `data/sponsors.json` for real
+  NY/NJ H-1B approvals (Amazon 998, Bloomberg 358, Mastercard 141, Nielsen 55, Jane Street 45, Tower 23,
+  Etsy 18, Virtu 13 initial approvals FY21–23).
 - **Remote-eligibility detection** — scans the JD for role-level remote phrasing, so a role tagged to an
   HQ city but actually remote still surfaces; foreign regions ("Remote, India", UK, …) are blocked.
 - **LLM screening** — the keyword filter is now a deliberately *wide* pre-filter; Claude is the real
@@ -214,9 +252,9 @@ config (companies + filters)
 - **Geography: all US** by default (`allowLocations: []` → US-positive matching by state/abbrev/US/remote;
   foreign roles, including foreign-remote, are rejected). Re-narrow to Delaware by setting `allowLocations`
   back to the DE list in `config.ts`.
-- **Delaware wide net** — roles physically in the DE/Philadelphia area get a broader filter (`LOCAL_FILTERS`:
-  any software/data/analyst role, senior titles allowed) since DE is the top-choice location; everywhere
-  else stays strict entry-level. Selection is by the role's location, not the company.
+- **Target-region wide net** — roles physically in greater NYC or the DE/Philadelphia area get a broader
+  filter (`LOCAL_FILTERS`: any software/data/analyst role, senior titles allowed); everywhere else stays
+  strict entry-level. Selection is by the role's location, not the company.
 - **Visa-sponsorship scan** — for each match it fetches the full job description and flags roles that rule
   out F-1 sponsorship ("no sponsorship", "must be a US citizen", security clearance, …), and extracts the
   **salary**. The tracker row's `sponsors` field is set from this, so dead-ends are obvious at a glance —
@@ -252,7 +290,7 @@ config (companies + filters)
   allow-list of identifying params (`jk`, `currentJobId`) while still dropping tracking ones — without
   that, every Indeed row in a run would normalize to `indeed.com/viewjob` and collapse into one.
 - Pure logic (matching, prompt building, verdict parsing, sponsorship classification, remote detection,
-  normalization, ranking, alert-email parsing) is unit-tested with Vitest (350 tests) — the API is
+  normalization, ranking, alert-email parsing) is unit-tested with Vitest (396 tests) — the API is
   mocked and no IMAP connection is opened, so `npm test` makes no network calls — with defensive
   guards against malformed API records, malformed model output and malformed email HTML.
 
@@ -427,7 +465,82 @@ run. On top of that:
   are sent: a red X in the Actions tab plus GitHub's failure email. A `🟢 LLM screening is back` message
   closes the outage.
 
-## The daily apply queue
+## The weekly NYC company report
+
+Sixty-one days of daily "apply to these 5" queues produced **zero** applications traced back to them —
+the real ones came through LinkedIn and referrals. What the monitor can still answer better than anything
+else is the question the weekly plan starts from: **which greater-NYC employers are hiring new-grad SWE /
+data engineering this week, and can sponsor me?** The plan is "NYC cap-exempt first, then NYC companies
+with a real new-grad H-1B record — no record, don't apply", so the report's unit is the *employer*, and
+its ordering is that sentence. [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml)
+sends it every Monday morning; it replaced the daily queue as the scheduled output.
+
+**What counts** ([`src/companies.ts`](src/companies.ts), pure and unit-tested), off the same
+`monitor_candidates` snapshots the digest reads, first seen in the last `WEEKLY_WINDOW_DAYS` (**7**):
+
+- **Role:** greater NYC (`isNycMetro` — NYC, Jersey City, Hoboken, Newark NJ, …), family SWE or data
+  engineering (the LLM's `roleFamily`, else `familyFromTitle`), not out of reach (`outOfReach`: an LLM
+  reject, or a senior title when there is no verdict), sponsorship not ruled out (regex flag or LLM
+  `no-sponsorship`). The same posting reached via two sources counts once (normalized URL).
+- **Employer:** roles are grouped with the `sponsors.ts` normalization, so "JPMorgan Chase" and
+  "JPMORGAN CHASE & CO" land together and "Alloy Labs" / "Alloy Steel" don't. Each employer is re-matched
+  against the current USCIS index rather than trusting the history frozen into an old snapshot.
+- **Viable only:** cap-exempt, or at least one USCIS **initial** approval on file (continuing-only filers
+  do transfers, not new grads). Unviable NYC employers that are hiring get one line —
+  "N more NYC employers are hiring but have no H-1B record — skipped".
+- **Order:** cap-exempt first, then initial approvals (desc), then number of matching roles. Each employer
+  shows its flags, its approvals (`FYxx–yy`, with `~MATCHED NAME` on a fuzzy match), its role count and its
+  top 3 roles — SWE before data engineering, then freshest — linked.
+
+```bash
+npm run weekly -- --dry-run   # print the message; send nothing, record nothing
+npm run weekly                # send it, then record the week
+```
+
+**Once per New York week, keyed in Supabase — not a clock gate.** GitHub cron is UTC, has no DST and fires
+hours late (the digest's exact-hour gate never once matched), so two Monday cron lines are declared and the
+job asks `monitor_weekly_report` ([`supabase/0006_weekly_report.sql`](supabase/0006_weekly_report.sql))
+"has the week starting on this Monday (America/New_York) gone out?". The first run sends and records;
+every later one stops. The week is recorded only after Telegram accepted every part of the message, so a
+failed send leaves it open for the backup line or a manual re-run. The table stores counts only.
+
+Tuning (repo Variables in CI, env vars locally): `WEEKLY_WINDOW_DAYS` (**7**), `WEEKLY_MAX_COMPANIES`
+(**25** — the rest become "…and N more"). Long reports are split between employers, never inside one.
+
+## The networking overlay (local only)
+
+`npm run network` joins the weekly report with the people in a **local** LinkedIn connections log and
+writes `Network_Targets_<YYYY-MM-DD>.md` next to the repo: first the companies that are hiring + viable
+**and where you know someone** — accepted connections (ask for a referral now) listed apart from pending
+invitations — then the rest of the week's list.
+
+> **Privacy rule — hard, not a preference.** The log names third parties and links their profiles, and
+> this repo is public. The overlay therefore runs **only on your own machine**: no workflow calls it; the
+> log and the report live **outside** the repo (and `.gitignore` blocks both names anyway); nothing derived
+> from the log is written to Supabase, GitHub or any other service; stdout prints aggregate counts only.
+> The one optional exception is `--send`, which posts the overlay to *your own* Telegram chat using your
+> local `.env`. Tests use synthetic people only — never paste real rows into a fixture.
+
+```bash
+npm run network            # write ../Network_Targets_<date>.md, print counts
+npm run network -- --send  # …and send it to your own Telegram chat
+```
+
+- **Input:** `NETWORK_LOG_PATH` (default `../LinkedIn_Connections_Log.md`, relative to the repo root).
+  The log is markdown tables with varying columns (`對象 | 個人檔案 | 選擇依據 | 狀態`, `姓名 | URL | 依據 | 時間 |
+  結果`, …); columns are found by header keyword, people are merged by profile URL (the most advanced
+  status wins: connected > pending > unknown > not invited), and a missing log is a clear message and exit 0.
+- **Employer guess:** taken from the basis text only when it says so plainly — `SWE @ X`, `Analyst at X`,
+  `X Senior SWE`, `X 工程師` — skipping schools, former (`前`, "former"), incoming and internship
+  employers. Anything else gets no employer rather than a wrong one.
+- **Matching:** the same `sponsors.ts` matcher and false-positive guards as the H-1B lookup (via
+  `nameIndex`), falling back to the USCIS index for a spelling no posting used.
+- **Output:** `NETWORK_OUT_DIR` (default: the repo's parent directory). A path inside the repo is refused.
+
+## The daily apply queue (manual dispatch only)
+
+> **No longer scheduled (2026-12).** The weekly company report above replaced it; the workflow below now
+> runs only from the Actions tab (`workflow_dispatch`). Everything described here still works as written.
 
 The monitor's failure mode was never recall — it was triage. Six firehose alerts a day and ~300 open
 matches answer "what's new?", but not the only question that moves an application forward: **which five do
@@ -463,8 +576,8 @@ postings at 08:00 would be both slow and pointless. The snapshot exists because 
 - **Not already shown** in an earlier digest (`monitor_digest`), and **not already acted on** — any tracker
   row past `Wishlist` (Applied, Screen, Interview, Offer, Accepted, Rejected), matched on the normalized
   application URL, which is what the monitor writes into `applications.link`.
-- Ordering is the monitor's own `selectAlertable` (DE-local > cap-exempt > NYC > proven sponsor > wage >
-  fresh), so the queue and the firehose never disagree about what "best" means.
+- Ordering is the monitor's own `selectAlertable` (viable employer > NYC > DE/Philly > remote >
+  cap-exempt > SWE/data-eng > wage > fresh), so the queue and the firehose never disagree about what "best" means.
 
 Each entry is a checkbox with the company, title, location, the why-it-ranks tags (cap-exempt, DE/NYC,
 🛂 H-1B filing history, wage hint, the LLM's one-line summary, age) and the apply link last. A one-line
@@ -479,8 +592,8 @@ Tuning (repo Variables in CI, env vars locally): `DIGEST_SIZE` (default **5**), 
 (**10**), `DIGEST_POOL_DAYS` (**30** — how far back the candidate pool is read; wider than the age limit so
 unknown-age roles stay reachable).
 
-Two cron lines are declared (12:00 and 13:00 UTC) because GitHub cron has no DST; the job checks the real
-New York hour and the wrong one exits immediately.
+It sends at most one queue per America/New_York day (keyed on `monitor_digest`), so a manual re-run the
+same day is a no-op.
 
 ## Run it
 
@@ -501,7 +614,9 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
 - `LLM_MAX_PER_RUN` / `LLM_DRY_RUN_MAX` — ceilings on Claude calls per run (default **80** / **15**).
 - `MAX_AGE_DAYS` — only consider roles posted within N days (default **14**; applied *before* the JD-detail
   fetches so the all-US volume stays cheap). Set higher for a one-time broad sweep.
-- `npm run digest -- --dry-run` — print tomorrow's apply queue without sending or recording it.
+- `npm run weekly -- --dry-run` — print this week's NYC company report without sending or recording it.
+- `npm run network` — the local-only networking overlay (see above; never run in CI).
+- `npm run digest -- --dry-run` — print the (manual) daily apply queue without sending or recording it.
 - **JobSpy long tail** (optional, off unless you point it at a file):
   ```bash
   pip install -r scripts/jobspy-requirements.txt
@@ -535,7 +650,8 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
 1. **State tables:** run [`supabase/0002_monitor.sql`](supabase/0002_monitor.sql),
    [`supabase/0003_llm_verdicts.sql`](supabase/0003_llm_verdicts.sql),
    [`supabase/0004_digest.sql`](supabase/0004_digest.sql) and
-   [`supabase/0005_source_health.sql`](supabase/0005_source_health.sql) in your Supabase SQL editor.
+   [`supabase/0005_source_health.sql`](supabase/0005_source_health.sql) and
+   [`supabase/0006_weekly_report.sql`](supabase/0006_weekly_report.sql) in your Supabase SQL editor.
    Until `0003` is applied the run still works — it logs `[llm] verdict cache read/write failed` and
    simply re-pays for verdicts it can't cache. Until `0004` is applied the monitor also still works (it
    logs `[candidates] save failed`), but the daily queue has nothing to read and says exactly which file
@@ -549,9 +665,12 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
      ZipRecruiter / Glassdoor email-alert source on; see the checklist below)
 3. **Run:** `node --env-file=.env node_modules/.bin/tsx src/index.ts` locally, or push and let
    [`.github/workflows/monitor.yml`](.github/workflows/monitor.yml) run it every ~15 min.
-4. **Daily queue:** [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) needs the
-   same Supabase + Telegram + `TRACKER_USER_ID` secrets and nothing else (no Playwright, no Anthropic key).
-   Trigger it by hand from the Actions tab any time; tick **dry run** to see the message without sending.
+4. **Weekly report:** [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml) needs
+   only the Supabase + Telegram secrets (no Playwright, no Anthropic key) and `0006` applied; it runs every
+   Monday and can be dispatched by hand with **dry run** ticked.
+5. **Daily queue (manual):** [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) needs
+   the same Supabase + Telegram + `TRACKER_USER_ID` secrets and nothing else. It is no longer scheduled;
+   trigger it by hand from the Actions tab; tick **dry run** to see the message without sending.
 
 ## Turning the email-alert source on
 

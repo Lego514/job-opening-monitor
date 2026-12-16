@@ -3,8 +3,9 @@
 // (which imports select — that would be a cycle). Pure + tested.
 
 /**
- * Delaware commutable ring — the top-choice location, so DE-local roles rank
- * first and get the wider LOCAL_FILTERS. State-aware: Newark is also NJ and
+ * Delaware / Philadelphia commutable ring — the BACKUP region (greater NYC is
+ * first since 2026-10-28); roles here get the wider LOCAL_FILTERS and the
+ * second location tier in `selectAlertable`. State-aware: Newark is also NJ and
  * Wilmington is also NC/MA/OH, so a bare ring city only counts when no *other*
  * US state is named alongside it (DE and PA are fine — PA = Philadelphia ring).
  */

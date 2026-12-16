@@ -1,0 +1,71 @@
+name: Weekly NYC company report
+
+# The scheduled output since 2026-12: once a week, the greater-NYC employers that
+# are hiring new-grad SWE / data engineering AND can sponsor (cap-exempt, or USCIS
+# initial H-1B approvals on file). It replaces the daily apply queue, which is now
+# manual-dispatch only: 61 days of daily queues led to zero applications, while
+# the weekly plan ("NYC cap-exempt first, then NYC companies with a new-grad
+# sponsorship record") starts from exactly this list.
+#
+# Company-level only. The networking overlay (who Ray knows at each company) is a
+# LOCAL command, `npm run network`, and must never run here — its input names
+# third parties and this repo is public.
+#
+# GitHub cron is UTC, has no DST, and fires hours late, so two Monday lines are
+# declared and `npm run weekly` sends at most one report per America/New_York
+# week, keyed in Supabase (monitor_weekly_report) — not a clock gate. Off the
+# hour on purpose: the scheduler is most congested at :00.
+on:
+  schedule:
+    - cron: "31 12 * * 1" # Mon 08:31 EDT / 07:31 EST — delivers
+    - cron: "31 13 * * 1" # Mon 09:31 EDT / 08:31 EST — backup
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the report without sending or recording it"
+        type: boolean
+        default: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: New York time at start
+        run: 'echo "New York: $(TZ=America/New_York date "+%F %a %H:%M")"'
+
+      # No fetching, no LLM calls: two Supabase reads, a sort, one message.
+      - name: Send the weekly company report
+        run: npm run weekly ${{ inputs.dry_run && '-- --dry-run' || '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Optional tuning (repo Variables, not Secrets):
+          WEEKLY_WINDOW_DAYS: ${{ vars.WEEKLY_WINDOW_DAYS }}
+          WEEKLY_MAX_COMPANIES: ${{ vars.WEEKLY_MAX_COMPANIES }}
+
+      # The report's value is arriving every Monday, so its absence is announced.
+      - name: Notify on failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram not configured — skipping failure alert."
+            exit 0
+          fi
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=🚨 Weekly NYC company report FAILED — no report this week yet. ${RUN_URL}" \
+            -o /dev/null

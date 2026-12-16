@@ -195,11 +195,23 @@ export async function saveLlmVerdicts(
  * "the table doesn't exist yet" is a genuinely expected state for a freshly
  * pushed feature — and it deserves an instruction, not a stack trace.
  */
+const MIGRATION_FOR: Record<string, string> = {
+  monitor_seen_jobs: "0002_monitor.sql",
+  monitor_llm_verdicts: "0003_llm_verdicts.sql",
+  monitor_candidates: "0004_digest.sql",
+  monitor_digest: "0004_digest.sql",
+  monitor_source_health: "0005_source_health.sql",
+  monitor_weekly_report: "0006_weekly_report.sql",
+};
+
 export class MissingTableError extends Error {
   constructor(public table: string) {
+    // The message used to name 0004_digest.sql for every table, which sent the
+    // reader to the wrong file for monitor_source_health (0005).
+    const file = MIGRATION_FOR[table] ?? "the matching file in supabase/";
     super(
       `Supabase table "${table}" does not exist yet. ` +
-        `Paste supabase/0004_digest.sql into the Supabase SQL editor and run it.`,
+        `Paste supabase/${file} into the Supabase SQL editor and run it.`,
     );
     this.name = "MissingTableError";
   }
@@ -224,7 +236,7 @@ async function sbGet(path: string, table: string, range?: [number, number]): Pro
 }
 
 /** Page through a PostgREST collection (it caps a response at 1000 rows). */
-async function sbGetAll(path: string, table: string, maxRows = 20_000): Promise<unknown[]> {
+export async function sbGetAll(path: string, table: string, maxRows = 20_000): Promise<unknown[]> {
   const PAGE = 1000;
   const out: unknown[] = [];
   for (let from = 0; from < maxRows; from += PAGE) {

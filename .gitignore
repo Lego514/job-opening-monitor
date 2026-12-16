@@ -6,3 +6,9 @@ dist
 coverage
 jobspy-jobs.json
 __pycache__/
+
+# Networking overlay (npm run network) — LOCAL ONLY. Its input names third
+# parties and its output lists them; both live outside the repo by default, and
+# these lines make sure a misconfigured path can't get them committed either.
+LinkedIn_Connections_Log*.md
+Network_Targets_*

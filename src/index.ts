@@ -2,7 +2,13 @@ import { COMPANIES, SEARCH_TERMS, FILTERS, LOCAL_FILTERS } from "./config";
 import { fetchWorkday, fetchJobDetail } from "./adapters/workday";
 import { fetchGreenhouse, fetchGreenhouseDetail } from "./adapters/greenhouse";
 import { fetchLever } from "./adapters/lever";
-import { fetchIcims } from "./adapters/icims";
+import { fetchIcims, fetchIcimsDetail } from "./adapters/icims";
+import { fetchJibe } from "./adapters/jibe";
+import { fetchClinch } from "./adapters/clinch";
+import { fetchAvature } from "./adapters/avature";
+import { fetchJaneStreet } from "./adapters/janestreet";
+import { fetchAmazon } from "./adapters/amazon";
+import { withLocationHint } from "./adapters/location-hint";
 import { fetchOracle, fetchOracleDetail } from "./adapters/oracle";
 import { fetchPageUp, fetchPageUpDetail, closePageUpBrowser } from "./adapters/pageup";
 import { fetchAshby } from "./adapters/ashby";
@@ -51,6 +57,7 @@ import {
   llmEnabled,
   llmFailureWarning,
   LLM_MODEL,
+  releaseOnOutage,
 } from "./llm";
 import { gateSummary, worthClassifying } from "./screen";
 import { addToTracker } from "./tracker";
@@ -59,7 +66,7 @@ import { sendEmail } from "./notify/email";
 import { selectAlertable } from "./select";
 import { postedDays } from "./recency";
 import { normalizedUrlKey } from "./urlkey";
-import { isDelaware } from "./rank";
+import { isDelaware, isNycMetro } from "./rank";
 import { loadSponsorIndex, matchSponsor, type SponsorHistory } from "./sponsors";
 // Alert rendering is shared with the daily digest (src/digest.ts) so the two
 // never drift apart — see src/format.ts.
@@ -145,6 +152,11 @@ async function fetchCompany(c: CompanySource): Promise<Posting[]> {
   if (c.ats === "ashby") return fetchAshby(c);
   if (c.ats === "smartrecruiters") return fetchSmartRecruiters(c);
   if (c.ats === "peopleadmin") return fetchPeopleAdmin(c);
+  if (c.ats === "jibe") return fetchJibe(c);
+  if (c.ats === "clinch") return fetchClinch(c);
+  if (c.ats === "avature") return fetchAvature(c);
+  if (c.ats === "janestreet") return fetchJaneStreet(c);
+  if (c.ats === "amazon") return fetchAmazon(c);
   if (c.ats === "githublist") return fetchGithubList(c);
   if (c.ats === "jobspy") return fetchJobSpy(c);
   if (c.ats === "emailalerts") return fetchEmailAlerts(c);
@@ -165,7 +177,14 @@ async function collectAll(): Promise<CollectResult> {
   for (const c of COMPANIES) {
     try {
       const postings = await withSource(c.name, () => fetchCompany(c));
-      for (const p of postings) p.capExempt = c.capExempt ?? false;
+      for (const p of postings) {
+        p.capExempt = c.capExempt ?? false;
+        // Building/campus-only locations get the employer's city (see location-hint.ts).
+        if (c.locationHint) {
+          p.locationHint = c.locationHint;
+          p.location = withLocationHint(p.location, c.locationHint);
+        }
+      }
       console.log(`[fetch] ${c.name}: ${postings.length}`);
       all.push(...postings);
       outcomes.push({ source: c.name, ok: true });
@@ -227,6 +246,7 @@ async function enrich(p: Posting): Promise<void> {
     else if (p.detailApi) detail = await fetchGreenhouseDetail(p.detailApi);
     else if (p.pageupDetail) detail = await fetchPageUpDetail(p.pageupDetail);
     else if (p.srDetail) detail = await fetchSmartRecruitersDetail(p.srDetail);
+    else if (p.icimsDetail) detail = await fetchIcimsDetail(p.icimsDetail);
     if (!detail) return;
 
     const { description, locations } = detail;
@@ -245,7 +265,7 @@ async function enrich(p: Posting): Promise<void> {
     // sponsorship language lives near the top; the tail is benefits boilerplate.
     p.jdText = description.slice(0, 6000);
     // Resolve the listing's opaque "N Locations" to the real cities.
-    if (locations.length) p.location = locations.join(" · ");
+    if (locations.length) p.location = withLocationHint(locations.join(" · "), p.locationHint);
   } catch (e) {
     console.error(`[detail] ${p.company} — ${p.title}: ${(e as Error).message}`);
   }
@@ -383,14 +403,14 @@ async function classifyStage(
  */
 async function trackCredit(
   credit: ClassifyOutcome["credit"],
-  held: number,
+  released: number,
 ): Promise<CreditAction> {
   if (!credit) return null; // no call this run: neither reset nor extend the streak
   try {
     const prev = (await loadSourceHealth()).get(LLM_HEALTH_SOURCE);
     const { state, action } = creditAlarm(prev, credit, new Date().toISOString());
     await saveSourceHealth([state]);
-    if (action === "escalate") await sendTelegram(creditEscalationMessage(state, held));
+    if (action === "escalate") await sendTelegram(creditEscalationMessage(state, released));
     if (action === "recovered") await sendTelegram(CREDIT_RECOVERED_MESSAGE);
     return action;
   } catch (e) {
@@ -409,8 +429,10 @@ async function main(): Promise<void> {
 
   const { all: fetched, failed, health } = await collectAll();
   await reportHealth(health, !DRY_RUN && !SEED);
-  // Roles in the DE area get the wider filter; everywhere else stays strict.
-  const filtersFor = (p: Posting) => (isDelaware(p.location) ? LOCAL_FILTERS : FILTERS);
+  // Roles in the two target regions (greater NYC first, DE/Philly backup) get
+  // the wider filter; everywhere else stays strict.
+  const filtersFor = (p: Posting) =>
+    isNycMetro(p.location) || isDelaware(p.location) ? LOCAL_FILTERS : FILTERS;
   const prefiltered = dedupe(fetched.filter((p) => matches(p, filtersFor(p))));
   // Recency filter BEFORE enrichment — caps the (now all-US) volume so we only
   // fetch JD details for postings recent enough to be worth alerting on.
@@ -484,11 +506,27 @@ async function main(): Promise<void> {
   // first, so if the ceiling bites it bites the least promising roles.
   const queue = selectAlertable(fresh, { ...opts, skipLlmReject: false });
   console.log(gateSummary(queue));
-  const { held, warning, credit } = await classifyStage(queue, LLM_MAX_PER_RUN, true);
+  const classified = await classifyStage(queue, LLM_MAX_PER_RUN, true);
+  const { warning, credit } = classified;
   // A held-back posting was either never looked at (ceiling, or a run that gave
   // up on a dead API) or looked at and failed. Alerting on it unscreened AND
-  // marking it seen would burn it permanently, so hold it back entirely: it
-  // comes round again next run (in ~15 min) with budget to spare.
+  // marking it seen would burn its verdict, so for a BLIP — a 429, a timeout,
+  // the ceiling — hold it back: the next run has budget to spare.
+  //
+  // A billing outage is not a blip. Until a human tops up the credit every run
+  // fails the same way, so holding back hides the role for as long as the outage
+  // lasts — and the held roles are exactly the gated-in ones Ray wants most.
+  // From 2026-10 to 2026-12 that meant ~700 NYC / DE / cap-exempt / remote roles
+  // a run were held, run after run, while only the gated-out ones elsewhere ever
+  // alerted. So on credit exhaustion, release them unscreened (the title-based
+  // seniority guard in selectAlertable still applies) rather than hide them.
+  const held = releaseOnOutage(classified.held, credit);
+  if (held.size === 0 && classified.held.size > 0) {
+    console.log(
+      `[llm] credit exhausted — releasing ${classified.held.size} role(s) unscreened ` +
+        `instead of holding them back indefinitely.`,
+    );
+  }
   const considered = held.size ? fresh.filter((p) => !held.has(postingKey(p))) : fresh;
 
   const alertable = selectAlertable(considered, opts);
@@ -524,7 +562,7 @@ async function main(): Promise<void> {
   // non-fatal on purpose: it still did its job for everything that isn't held
   // back. A credit outage that outlasts UNHEALTHY_AFTER runs swaps this per-run
   // warning for the once-a-day escalation (trackCredit).
-  const creditAction = await trackCredit(credit, held.size);
+  const creditAction = await trackCredit(credit, classified.held.size - held.size);
   if (warning && creditAction !== "escalate" && creditAction !== "quiet") {
     await sendTelegram(warning);
   }

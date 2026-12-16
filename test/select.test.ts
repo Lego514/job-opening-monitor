@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { selectAlertable, llmRejects } from "../src/select";
+import {
+  selectAlertable,
+  llmRejects,
+  roleTier,
+  familyFromTitle,
+  locationTier,
+  titleLooksSenior,
+  outOfReach,
+} from "../src/select";
 import { type LlmVerdict, type Posting } from "../src/types";
 
 const mk = (id: string, sponsorship: "no" | "unknown", postedOn: string): Posting => ({
@@ -38,14 +46,16 @@ describe("selectAlertable", () => {
     expect(ids).not.toContain("ok-old"); // 20 days > 7
     expect(ids).not.toContain("flagged-old"); // 40 days > 7
   });
-  it("ranks DE-local, then cap-exempt, then higher wage, above a fresher remote role", () => {
+  it("ranks a viable employer first, then location, then wage, above a fresher role", () => {
     const de = { ...mk("de-old", "unknown", "Posted 20 Days Ago"), location: "Wilmington, DE" };
     const capExempt = { ...mk("cap-old", "unknown", "Posted 20 Days Ago"), location: "Remote", capExempt: true };
     const highWage = { ...mk("wage-old", "unknown", "Posted 20 Days Ago"), location: "Remote", salary: "$180,000" };
     const remoteFresh = mk("remote-fresh", "unknown", "Posted Today");
     const flagged = { ...mk("flagged-de", "no", "Posted Today"), location: "Newark, DE" };
     const out = selectAlertable([remoteFresh, highWage, capExempt, de, flagged], { skipNoSponsorship: false });
-    expect(out.map((p) => p.id)).toEqual(["de-old", "cap-old", "wage-old", "remote-fresh", "flagged-de"]);
+    // cap-exempt is the only viable employer; among the rest DE/Philly beats
+    // "elsewhere", and the higher wage beats the fresher posting.
+    expect(out.map((p) => p.id)).toEqual(["cap-old", "de-old", "wage-old", "remote-fresh", "flagged-de"]);
   });
 });
 
@@ -61,7 +71,7 @@ describe("selectAlertable — location tiers", () => {
     capExempt,
   });
 
-  it("orders DE-local, then cap-exempt, then NYC metro, then the rest", () => {
+  it("puts a viable employer first, then NYC > DE/Philly > elsewhere", () => {
     const out = selectAlertable(
       [
         at("elsewhere", "Austin, TX"),
@@ -71,11 +81,12 @@ describe("selectAlertable — location tiers", () => {
       ],
       { skipNoSponsorship: false },
     );
-    expect(out.map((p) => p.id)).toEqual(["delaware", "capexempt", "nyc", "elsewhere"]);
+    expect(out.map((p) => p.id)).toEqual(["capexempt", "nyc", "delaware", "elsewhere"]);
   });
 
-  // Skipping the H-1B lottery outranks the second-choice city.
-  it("puts a cap-exempt role above a NYC one", () => {
+  // The weekly plan says: no new-grad sponsorship record → don't apply. So an
+  // unproven NYC employer is worth less than a cap-exempt one in Delaware.
+  it("puts a cap-exempt role above an unproven NYC one", () => {
     const out = selectAlertable(
       [at("nyc", "Brooklyn, NY"), at("capexempt", "Newark, DE", true)],
       { skipNoSponsorship: false },
@@ -180,7 +191,7 @@ describe("selectAlertable — H-1B filing history", () => {
     expect(out.map((p) => p.id)).toEqual(["capexempt", "proven"]);
   });
 
-  it("ranks below location, above wage", () => {
+  it("ranks a proven sponsor above location and wage", () => {
     const out = selectAlertable(
       [
         role("rich-unproven", { salary: "$200,000" }),
@@ -189,7 +200,7 @@ describe("selectAlertable — H-1B filing history", () => {
       ],
       { skipNoSponsorship: false },
     );
-    expect(out.map((p) => p.id)).toEqual(["de-unproven", "proven-poor", "rich-unproven"]);
+    expect(out.map((p) => p.id)).toEqual(["proven-poor", "de-unproven", "rich-unproven"]);
   });
 
   it("treats a zero-approval 'none' match as unproven", () => {
@@ -208,5 +219,155 @@ describe("selectAlertable — H-1B filing history", () => {
       { skipNoSponsorship: false },
     );
     expect(out.map((p) => p.id)).toEqual(["proven", "no-match"]);
+  });
+});
+
+describe("selectAlertable — NYC first, SWE first (strategy of 2026-10-28 / 11-23)", () => {
+  const hist: Posting["sponsorHistory"] = {
+    matched: "SOME EMPLOYER INC",
+    initialApprovals: 40,
+    continuingApprovals: 0,
+    lastFy: 2023,
+    fyRange: [2021, 2023],
+    confidence: "exact",
+    states: ["NY"],
+    nearMiss: false,
+  };
+  const job = (id: string, extra: Partial<Posting> = {}): Posting => ({
+    id,
+    company: id,
+    title: id,
+    location: "New York, NY",
+    url: "u",
+    postedOn: "Posted Today",
+    sponsorship: "unknown",
+    sponsorHistory: hist,
+    ...extra,
+  });
+
+  it("among viable employers, NYC beats Delaware even when Delaware is cap-exempt", () => {
+    const out = selectAlertable(
+      [job("de-capexempt", { location: "Newark, DE", capExempt: true }), job("nyc-proven")],
+      { skipNoSponsorship: false },
+    );
+    expect(out.map((p) => p.id)).toEqual(["nyc-proven", "de-capexempt"]);
+  });
+
+  it("in the same city, cap-exempt beats a proven cap-subject sponsor", () => {
+    const out = selectAlertable([job("nyc-proven"), job("nyc-capexempt", { capExempt: true })], {
+      skipNoSponsorship: false,
+    });
+    expect(out.map((p) => p.id)).toEqual(["nyc-capexempt", "nyc-proven"]);
+  });
+
+  it("then SWE > data engineering > data analyst, ahead of wage", () => {
+    const v = (roleFamily: string) =>
+      ({
+        newGradFit: "yes",
+        seniority: "new-grad",
+        roleFamily,
+        sponsorship: "silent",
+        remoteUS: false,
+        summary: "",
+      }) as LlmVerdict;
+    const out = selectAlertable(
+      [
+        job("da", { llm: v("data-analyst"), salary: "$150,000" }),
+        job("de", { llm: v("data-engineer") }),
+        job("swe", { llm: v("swe") }),
+      ],
+      { skipNoSponsorship: false },
+    );
+    expect(out.map((p) => p.id)).toEqual(["swe", "de", "da"]);
+  });
+
+  it("falls back to the title when a posting has no verdict", () => {
+    const out = selectAlertable(
+      [job("Data Analyst I"), job("Software Engineer, New Grad")],
+      { skipNoSponsorship: false },
+    );
+    expect(out.map((p) => p.id)).toEqual(["Software Engineer, New Grad", "Data Analyst I"]);
+  });
+});
+
+describe("locationTier / roleTier / familyFromTitle", () => {
+  const p = (over: Partial<Posting>): Posting => ({
+    id: "x", company: "c", title: "t", location: "", url: "u", postedOn: "", ...over,
+  });
+
+  it("orders NYC, DE/Philly, remote, elsewhere", () => {
+    expect(locationTier(p({ location: "Jersey City, NJ" }))).toBe(0);
+    expect(locationTier(p({ location: "Philadelphia, PA" }))).toBe(1);
+    expect(locationTier(p({ location: "Anywhere", remote: true }))).toBe(2);
+    expect(locationTier(p({ location: "Austin, TX" }))).toBe(3);
+  });
+
+  it("reads the role family from common titles", () => {
+    expect(familyFromTitle("Software Engineer I")).toBe("swe");
+    expect(familyFromTitle("Backend Developer")).toBe("swe");
+    expect(familyFromTitle("Full-Stack Engineer")).toBe("swe");
+    expect(familyFromTitle("Data Engineer, New Grad")).toBe("data-engineer");
+    expect(familyFromTitle("Analytics Engineer")).toBe("data-engineer");
+    expect(familyFromTitle("Machine Learning Engineer")).toBe("ml");
+    expect(familyFromTitle("Data Analyst")).toBe("data-analyst");
+    expect(familyFromTitle("Credit Risk Analyst")).toBe("analyst-other");
+    expect(familyFromTitle("Patient Services Associate II")).toBe("other");
+  });
+
+  it("prefers the LLM's family over the title when both exist", () => {
+    const verdict = {
+      newGradFit: "yes", seniority: "entry", roleFamily: "data-analyst",
+      sponsorship: "silent", remoteUS: false, summary: "",
+    } as LlmVerdict;
+    expect(roleTier(p({ title: "Software Engineer", llm: verdict }))).toBe(3);
+    expect(roleTier(p({ title: "Software Engineer" }))).toBe(0);
+  });
+});
+
+describe("titleLooksSenior / outOfReach — the guard for postings with no verdict", () => {
+  const unscreened = (title: string): Posting => ({
+    id: title, company: "c", title, location: "New York, NY", url: "u", postedOn: "Posted Today",
+  });
+
+  it("flags senior titles", () => {
+    for (const t of [
+      "Staff+ Software Engineer, Developer Acceleration",
+      "Engineering Manager, Enterprise",
+      "Senior Data Engineer",
+      "Sr. Software Engineer",
+      "Principal Engineer",
+      "Tech Lead, Payments",
+      "Director of Analytics",
+      "Solutions Architect",
+    ]) expect(titleLooksSenior(t)).toBe(true);
+  });
+
+  it("leaves entry titles alone, including Capital One's entry-tier Senior Associate", () => {
+    for (const t of [
+      "Software Engineer, New Grad",
+      "Data Analyst I",
+      "Associate Software Engineer",
+      "Senior Associate, Data Science",
+      "Leadership Development Program",
+    ]) expect(titleLooksSenior(t)).toBe(false);
+  });
+
+  it("drops an unscreened senior role from the alerts", () => {
+    const out = selectAlertable(
+      [unscreened("Engineering Manager, Enterprise"), unscreened("Software Engineer, New Grad")],
+      { skipNoSponsorship: false },
+    );
+    expect(out.map((p) => p.id)).toEqual(["Software Engineer, New Grad"]);
+  });
+
+  it("lets a verdict overrule the title", () => {
+    const entry = {
+      ...unscreened("Senior Analyst"),
+      llm: {
+        newGradFit: "yes", seniority: "entry", roleFamily: "analyst-other",
+        sponsorship: "silent", remoteUS: false, summary: "",
+      } as LlmVerdict,
+    };
+    expect(outOfReach(entry)).toBe(false);
   });
 });

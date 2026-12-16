@@ -26,6 +26,20 @@ describe("matches", () => {
     expect(matches(mk("Data Analyst Manager", "Delaware"))).toBe(true);
     expect(matches(mk("Lead Data Analyst", "Remote"))).toBe(true);
   });
+  // Hospital boards (Hackensack Meridian, NYP) push imaging and food-service
+  // tiers through the wide "technologist"/"associate" includes.
+  it("excludes hospital imaging and food-service titles in both nets", () => {
+    expect(matches(mk("Multi Modality Ct Technologist (full Time)", "Hackensack, NJ"))).toBe(false);
+    expect(matches(mk("Radiology Technologist (per Diem)", "Neptune, NJ"))).toBe(false);
+    expect(matches(mk("Catering To You Associate - Full Time", "New York, NY"), LOCAL_FILTERS)).toBe(false);
+    expect(matches(mk("Ultrasound Technologist", "New York, NY"), LOCAL_FILTERS)).toBe(false);
+  });
+  it("keeps technologist and associate titles outside those disciplines", () => {
+    expect(matches(mk("Information Technologist", "Hackensack, NJ"))).toBe(true);
+    expect(matches(mk("Data Associate", "New York, NY"), LOCAL_FILTERS)).toBe(true);
+    // "ct" is whole-word: it must not catch "Contract" / "Product" / "Architect".
+    expect(matches(mk("Product Data Analyst, Contract", "New York, NY"), LOCAL_FILTERS)).toBe(true);
+  });
   it("still excludes unmistakably executive titles by whole word", () => {
     expect(matches(mk("Director of Data Analytics", "Delaware"))).toBe(false);
     expect(matches(mk("Chief Data Scientist", "Remote"))).toBe(false);

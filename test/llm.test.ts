@@ -8,9 +8,11 @@ import {
   llmFailureWarning,
   creditAlarm,
   creditEscalationMessage,
+  CREDIT_RECOVERED_MESSAGE,
   LLM_HEALTH_SOURCE,
   LLM_MODEL,
   llmEnabled,
+  releaseOnOutage,
 } from "../src/llm";
 import { type HealthState, UNHEALTHY_AFTER } from "../src/health";
 import { type LlmVerdict, type Posting } from "../src/types";
@@ -346,15 +348,18 @@ describe("llmFailureWarning", () => {
     expect(llmFailureWarning({ failed: 0, held: new Set(["x"]), creditExhausted: false })).toBeNull();
   });
 
-  it("names the credit case and the number of roles held back", () => {
+  it("names the credit case and says the roles went out unscreened, not held back", () => {
+    // releaseOnOutage releases every held role on a credit outage, so the
+    // warning must not promise they come back later.
     const msg = llmFailureWarning({
       failed: 3,
       held: new Set(["a", "b", "c", "d"]),
       creditExhausted: true,
     });
-    expect(msg).toContain("⚠️ LLM classification unavailable (credit/API error)");
-    expect(msg).toContain("4 role(s) held back");
+    expect(msg).toContain("⚠️ LLM classification unavailable (Anthropic credit exhausted)");
+    expect(msg).toContain("4 role(s) released unscreened");
     expect(msg).toContain("regex-only this run");
+    expect(msg).not.toContain("held back");
   });
 
   it("distinguishes a partial failure from a dead API", () => {
@@ -437,9 +442,17 @@ describe("creditEscalationMessage", () => {
     expect(msg).toContain("🚨🚨 LLM SCREENING IS DOWN");
     expect(msg).toContain("31 runs in a row (last worked Thu, Oct 15)");
     expect(msg).toContain("777 best-fit role(s)");
+    expect(msg).toContain("went out unscreened");
+    expect(msg).not.toContain("held back"); // they were released, see releaseOnOutage
+    expect(msg).not.toContain("come back once credit is restored");
     expect(msg).toContain("console.anthropic.com → Settings → Billing");
     expect(msg).toContain("marked FAILED on purpose");
     expect(msg).not.toMatch(/[<>&]/); // sent with parse_mode HTML
+  });
+
+  it("says only new roles get screened after recovery", () => {
+    expect(CREDIT_RECOVERED_MESSAGE).not.toMatch(/held-back roles are being screened/i);
+    expect(CREDIT_RECOVERED_MESSAGE).toContain("not re-screened");
   });
 
   it("copes with no recorded success", () => {
@@ -460,5 +473,21 @@ describe("llmEnabled", () => {
 describe("LLM_MODEL", () => {
   it("is the cheap model — this stage runs on every new posting", () => {
     expect(LLM_MODEL).toBe("claude-haiku-4-5");
+  });
+});
+
+describe("releaseOnOutage", () => {
+  const held = new Set(["Acme:1", "Acme:2"]);
+
+  // A blip (429, timeout, ceiling) clears by the next run — hold for it.
+  it("keeps roles held after a transient failure", () => {
+    expect(releaseOnOutage(held, null)).toBe(held);
+    expect(releaseOnOutage(held, "ok")).toBe(held);
+  });
+
+  // A billing outage lasts until a human tops up the credit; holding then only
+  // hides the gated-in roles (NYC, cap-exempt, DE/Philly) — for weeks, in 2026-10.
+  it("releases everything when the credit is exhausted", () => {
+    expect(releaseOnOutage(held, "exhausted").size).toBe(0);
   });
 });
