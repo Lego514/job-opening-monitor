@@ -94,9 +94,9 @@ config (companies + filters)
     (`JOBSPY_BUDGET_SEC`, 150s), and a `timeout-minutes` on the step.
   - **Which boards actually answer** (measured 2026-09-11): **Indeed** answered all 25 queries — 1,006
     rows, 526 unique, in **7.3s**. **ZipRecruiter** answered every query with Cloudflare `403` then
-    `429` — 0 rows, from a residential IP. It stays configured (it costs ~2s and the block may be
-    IP- or day-specific), and the summary line says plainly when a board returns nothing from every
-    query. **On the GitHub runner the picture is the same, not worse**: Indeed 25/25 queries, 1,013 rows
+    `429` — 0 rows, from a residential IP. It stayed configured in case the block was IP- or
+    day-specific; it never lifted (still `403 forbidden cf-waf` on every query in 2026-12), so it is
+    now off by default. **On the GitHub runner the picture is the same, not worse**: Indeed 25/25 queries, 1,013 rows
     → 557 unique in **9.4s**; ZipRecruiter 0. That was the open question — datacenter IPs are blocked
     more readily than home ones — and for Indeed the answer today is no. **LinkedIn is off by default** — it rate-limits hard without residential proxies; enable it
     with the `JOBSPY_SITES` repo Variable if you ever have proxies.
@@ -508,8 +508,8 @@ Configure targets and filters in [`src/config.ts`](src/config.ts).
   JOBSPY_OUT=/tmp/jobspy.json python scripts/jobspy_scrape.py   # ~8s when Indeed answers
   JOBSPY_FILE=/tmp/jobspy.json npm run dry-run                  # → "[fetch] JobSpy: N"
   ```
-  Tuning (repo Variables in CI, env vars locally): `JOBSPY_SITES` (default `indeed,zip_recruiter`; add
-  `linkedin` only with proxies), `JOBSPY_HOURS_OLD` (**72**), `JOBSPY_RESULTS` (**50**/query),
+  Tuning (repo Variables in CI, env vars locally): `JOBSPY_SITES` (default `indeed`; `zip_recruiter` is
+  off since its WAF blocks every query; add `linkedin` only with proxies), `JOBSPY_HOURS_OLD` (**72**), `JOBSPY_RESULTS` (**50**/query),
   `JOBSPY_BUDGET_SEC` (**150**), `JOBSPY_WORKERS` (**6**).
 - **Job-alert inbox** (optional, off unless `ALERT_INBOX_USER` + `ALERT_INBOX_APP_PASSWORD` are set):
   ```bash

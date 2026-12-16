@@ -24,7 +24,7 @@ jobs:
       # PageUp board with an AWS WAF challenge that a plain fetch can't answer.
       - run: npx playwright install --with-deps chromium
 
-      # The long tail (Indeed / ZipRecruiter) via python-jobspy — the one source
+      # The long tail (Indeed) via python-jobspy — the one source
       # that reaches employers with no ATS board of their own. Deliberately fenced
       # off from the Node run: it is ToS-gray and blockable (a GitHub runner IP
       # gets blocked more readily than a home one), so every step here is
