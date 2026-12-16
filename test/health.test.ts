@@ -19,6 +19,7 @@ import {
   type HealthState,
   type SourceHealth,
 } from "../src/health";
+import { BlockedError, RateLimitedError } from "../src/polite";
 
 /** The shape undici throws: TypeError("fetch failed") with the real error as `cause`. */
 function fetchFailed(code: string): TypeError {
@@ -54,6 +55,15 @@ describe("classifyFailure", () => {
     expect(classifyFailure(new Error("no postings array"), 200)).toBe("unknown");
   });
 
+  it("calls a bot challenge blocked, even though its status is 429", () => {
+    const e = new BlockedError("Workday Acme blocked by a Cloudflare bot challenge (HTTP 429)");
+    expect(classifyFailure(e, 429)).toBe("blocked");
+  });
+
+  it("calls a group paused for the run rate limited", () => {
+    expect(classifyFailure(new RateLimitedError("greenhouse paused for the rest of this run after HTTP 429"))).toBe("rate_limited");
+  });
+
   it("calls a bad body on a good answer a parse failure", () => {
     expect(classifyFailure(new SyntaxError("Unexpected token < in JSON"), 200)).toBe("parse");
   });
@@ -75,7 +85,8 @@ describe("fetch instrumentation", () => {
 
   beforeAll(async () => {
     server = createServer((req, res) => {
-      res.statusCode = req.url === "/limited" ? 429 : 200;
+      res.statusCode = req.url === "/limited" || req.url === "/challenge" ? 429 : 200;
+      if (req.url === "/challenge") res.setHeader("cf-mitigated", "challenge");
       res.end("{}");
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -99,6 +110,11 @@ describe("fetch instrumentation", () => {
     expect(b).toHaveLength(1);
     expect(b[0]).toMatchObject({ status: 429, layer: "rate_limited" });
     expect(lastStatusFor("B")).toBe(429);
+  });
+
+  it("records a bot challenge as blocked, not rate limited", async () => {
+    await withSource("D", () => fetch(`${base}/challenge`));
+    expect(recordedRequests()).toEqual([expect.objectContaining({ source: "D", status: 429, layer: "blocked" })]);
   });
 
   it("does not record requests made outside a source", async () => {

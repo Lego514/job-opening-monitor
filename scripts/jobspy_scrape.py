@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scrape the job-board long tail (Indeed / ZipRecruiter) via python-jobspy.
+"""Scrape the job-board long tail (Indeed) via python-jobspy.
 
 Why this exists
 ---------------
@@ -21,6 +21,9 @@ Design constraints, all of them consequences of "this source may break":
     monitor run has a 15-minute cron to fit inside;
   * LinkedIn is OFF by default. It rate-limits hard without residential proxies
     (429 within a few queries), so it is opt-in via JOBSPY_SITES.
+  * ZipRecruiter is OFF by default since 2026-12. Its Cloudflare WAF answered
+    every query with 403, on the runner and from a home IP, so it added log
+    noise and no rows. JOBSPY_SITES=indeed,zip_recruiter turns it back on.
 
 Output: one JSON file at $JOBSPY_OUT (default: a temp file, whose path is
 printed) with rows shaped for src/adapters/jobspy.ts. Nothing is written into
@@ -32,7 +35,7 @@ Usage:
 
 Env:
     JOBSPY_OUT          output path (default: temp file)
-    JOBSPY_SITES        comma list (default: "indeed,zip_recruiter")
+    JOBSPY_SITES        comma list (default: "indeed")
     JOBSPY_HOURS_OLD    recency window in hours (default: 72)
     JOBSPY_RESULTS      results wanted per query (default: 50)
     JOBSPY_BUDGET_SEC   wall-clock budget for the whole matrix (default: 150)
@@ -84,7 +87,7 @@ def _env_int(name: str, default: int) -> int:
 # Variable in GitHub Actions arrives as an env var set to the EMPTY STRING, not as
 # an absent one — which silently configured zero boards on the first CI run
 # ("[jobspy] 0 queries: 0 board(s)"). Empty means unset here.
-SITES = [s.strip() for s in (os.environ.get("JOBSPY_SITES") or "indeed,zip_recruiter").split(",") if s.strip()]
+SITES = [s.strip() for s in (os.environ.get("JOBSPY_SITES") or "indeed").split(",") if s.strip()]
 HOURS_OLD = _env_int("JOBSPY_HOURS_OLD", 72)
 RESULTS_WANTED = _env_int("JOBSPY_RESULTS", 50)
 BUDGET_SEC = _env_int("JOBSPY_BUDGET_SEC", 150)
