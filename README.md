@@ -8,6 +8,13 @@ greater-NYC employers hiring new-grad SWE / data engineering that week *and* abl
 [The weekly NYC company report](#the-weekly-nyc-company-report). A local-only overlay adds "…and you
 already know someone there". (The older daily five-item apply queue still exists, manual-dispatch only.)
 
+Workday and Oracle keep four core searches per employer and rotate one extra
+search across eleven specialties. These include forward deployment, API integration,
+implementation, internal tools, product engineering and test automation. Each
+employer covers the rotation in eleven workflow runs. This limits the added
+requests while keeping US relocation matches in scope. For customer-facing
+roles the classifier looks for coding and delivery responsibilities.
+
 ![stack](https://img.shields.io/badge/stack-Node%20%2B%20TypeScript-2f5bea) ![deps](https://img.shields.io/badge/runtime%20deps-4-1a9d6a) ![schedule](https://img.shields.io/badge/runs-GitHub%20Actions%20cron-697586)
 
 ![The pipeline: more than 110 sources (over 22,000 postings a run) go through one dedupe step, which sends new roles to Telegram and email and fills an apply queue of five a day](docs/pipeline.gif)

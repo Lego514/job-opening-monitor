@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { matches } from "../src/match";
-import { LOCAL_FILTERS } from "../src/config";
+import { LOCAL_FILTERS, searchTermsForRun } from "../src/config";
+import { familyFromTitle } from "../src/select";
 import { type Posting } from "../src/types";
 
 const mk = (title: string, location: string): Posting => ({
@@ -13,6 +14,27 @@ const mk = (title: string, location: string): Posting => ({
 });
 
 describe("matches", () => {
+  it.each(["Forward Deployed AI Engineer", "FDE", "FDSE", "Integration Engineer",
+    "Implementation Engineer", "Product Engineer", "Internal Tools", "SDET",
+    "QA Automation", "Test Automation", "Customer Engineer", "Solutions Engineer",
+    "Software Development Engineer in Test"])("recognizes %s in both regions", (title) => {
+    expect(matches(mk(title, "New York, NY"), LOCAL_FILTERS)).toBe(true);
+    expect(matches(mk(title, "Austin, TX"))).toBe(true);
+    expect(matches(mk(title, "Toronto, Canada"))).toBe(false);
+    expect(familyFromTitle(title)).toBe("swe");
+  });
+  it("adds one rotating term per run while maintaining core coverage", () => {
+    const seen = new Set<string>();
+    for (let run = 1; run <= 11; run++) {
+      const terms = searchTermsForRun(run, "Test");
+      expect(terms.slice(0, 4)).toEqual(["software engineer", "data engineer", "data scientist", "analyst"]);
+      expect(new Set(terms).size).toBe(5);
+      seen.add(terms[4]);
+    }
+    expect(seen.size).toBe(11);
+    expect(seen.has("forward deployed")).toBe(true);
+    expect(seen.has("qa automation")).toBe(true);
+  });
   it("accepts an entry-level data analyst in Delaware", () => {
     expect(matches(mk("Data Analyst", "USA - Delaware - Wilmington"))).toBe(true);
   });

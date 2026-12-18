@@ -256,10 +256,25 @@ export const COMPANIES: CompanySource[] = [
   { name: "Email alerts", ats: "emailalerts", everifyGuess: "Unknown", sponsorsGuess: "Unknown" },
 ];
 
-// Server-side search terms (Workday) that narrow the pull; the include keywords
-// below do the precise filtering. Tuned for an MS-CS new grad on STEM OPT:
-// software/data engineering first, analyst as a fallback.
-export const SEARCH_TERMS = ["software engineer", "data engineer", "data scientist", "analyst"];
+// Keep the four existing searches and rotate one specialist term per tenant.
+// Neither a slow tenant nor a delayed schedule should double the request load.
+const CORE_TERMS = ["software engineer", "data engineer", "data scientist", "analyst"];
+const SPECIALIST_TERMS = [
+  "forward deployed", "integration engineer", "implementation engineer",
+  "product engineer", "internal tools", "sdet", "qa automation",
+  "test automation", "backend engineer", "full stack", "solutions engineer",
+];
+const ENGINEERING_TITLES = [
+  ...SPECIALIST_TERMS, "forward-deployed", "fde", "fdse", "customer engineer",
+  "deployment engineer", "full-stack", "fullstack", "internal tooling",
+  "integrations engineer", "software development engineer in test",
+];
+
+export function searchTermsForRun(run: number, source: string): string[] {
+  const offset = [...source].reduce((n, c) => n + c.charCodeAt(0), 0);
+  const term = SPECIALIST_TERMS[(run + offset) % SPECIALIST_TERMS.length];
+  return [...CORE_TERMS, term];
+}
 
 export interface MatchFilters {
   includeKeywords: string[]; // title must contain at least one (substring)
@@ -298,6 +313,7 @@ const POSTDOC_EXCLUDES = [
 // "Applied Scientist", "2027 Analyst Program".
 export const FILTERS: MatchFilters = {
   includeKeywords: [
+    ...ENGINEERING_TITLES,
     // MS-CS core.
     "software engineer",
     "software developer",
@@ -392,6 +408,7 @@ export const FILTERS: MatchFilters = {
 // company's out-of-state roles still use the strict filter.
 export const LOCAL_FILTERS: MatchFilters = {
   includeKeywords: [
+    ...ENGINEERING_TITLES,
     "software engineer", "software developer", "developer", "data engineer",
     "data scientist", "machine learning", "analyst", "analytics",
     "business intelligence", "reporting", "insights",

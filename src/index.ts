@@ -1,4 +1,4 @@
-import { COMPANIES, SEARCH_TERMS, FILTERS, LOCAL_FILTERS } from "./config";
+import { COMPANIES, searchTermsForRun, FILTERS, LOCAL_FILTERS } from "./config";
 import { fetchWorkday, fetchJobDetail } from "./adapters/workday";
 import { fetchGreenhouse, fetchGreenhouseDetail } from "./adapters/greenhouse";
 import { fetchLever } from "./adapters/lever";
@@ -119,7 +119,9 @@ function dedupe(list: Posting[]): Posting[] {
   return [...byKey.values()];
 }
 
-/** Run a per-search-term fetcher (Workday/Oracle) over all SEARCH_TERMS, deduping
+const runNumber = Number(process.env.GITHUB_RUN_NUMBER) || Math.floor(Date.now() / 900_000);
+
+/** Run a per-search-term fetcher (Workday/Oracle) over this run's terms, deduping
  *  by id. One failing term is logged and skipped; only an all-terms-failed run
  *  hard-throws (so a truly broken tenant surfaces). */
 async function fetchByTerms(
@@ -129,7 +131,7 @@ async function fetchByTerms(
   const byId = new Map<string, Posting>();
   let anyOk = false;
   let lastErr: Error | null = null;
-  for (const term of SEARCH_TERMS) {
+  for (const term of searchTermsForRun(runNumber, c.name)) {
     try {
       for (const p of await fetcher(c, term)) byId.set(p.id, p);
       anyOk = true;

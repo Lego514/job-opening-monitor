@@ -170,6 +170,7 @@ export function roleTier(p: Posting): number {
 /** Best-effort roleFamily from a title alone. Order matters: most specific first. */
 export function familyFromTitle(title: string): string {
   const t = title.toLowerCase();
+  if (/\b(fde|fdse|sdet|forward[ -]deployed|qa automation|test automation|internal tool(?:s|ing))\b/.test(t)) return "swe";
   if (/\b(data|analytics|etl|platform data) engineer/.test(t)) return "data-engineer";
   if (/machine learning|\bml\b|\bai engineer/.test(t)) return "ml";
   if (/software|developer|full[ -]?stack|back[ -]?end|front[ -]?end|\bswe\b|sde\b|engineer/.test(t)) return "swe";
