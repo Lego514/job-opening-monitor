@@ -18,6 +18,7 @@ import {
   withSource,
   type HealthState,
   type SourceHealth,
+  type SourceOutcome,
 } from "../src/health";
 import { BlockedError, RateLimitedError } from "../src/polite";
 
@@ -155,6 +156,42 @@ describe("summarize and report", () => {
     expect(fast).toMatchObject({ ok: true, requests: 2, errors: 0, p50Ms: 100, p95Ms: 300 });
     const gone = rows.find((r) => r.source === "Gone")!;
     expect(gone).toMatchObject({ ok: false, layer: "dns", requests: 1, errors: 1, p95Ms: null });
+  });
+
+  // `source` is the primary key of monitor_source_health, and Postgres rejects
+  // an upsert that names the same key twice, which would lose every row.
+  describe("when two configured sources share a name", () => {
+    const shared = (first: SourceOutcome, second: SourceOutcome) =>
+      summarize(
+        [first, { source: "Other", ok: true }, second],
+        [
+          { source: "Twin", ms: 100, status: 200 },
+          { source: "Twin", ms: 300, status: 503, layer: "http_5xx" },
+          { source: "Other", ms: 50, status: 200 },
+        ],
+      );
+
+    it("reports them as one row, in the first one's place", () => {
+      const merged = shared({ source: "Twin", ok: true }, { source: "Twin", ok: true });
+      expect(merged.map((r) => r.source)).toEqual(["Twin", "Other"]);
+      expect(merged[0]).toMatchObject({ ok: true, requests: 2, errors: 1, p50Ms: 100, p95Ms: 300 });
+      expect(merged[0].layer).toBeUndefined();
+    });
+
+    it("is ok only when both are, and keeps the layer that failed", () => {
+      const ok: SourceOutcome = { source: "Twin", ok: true };
+      const down: SourceOutcome = { source: "Twin", ok: false, layer: "http_5xx" };
+      expect(shared(ok, down)[0]).toMatchObject({ ok: false, layer: "http_5xx" });
+      expect(shared(down, ok)[0]).toMatchObject({ ok: false, layer: "http_5xx" });
+    });
+
+    it("keeps the first failed layer when both fail", () => {
+      const merged = shared(
+        { source: "Twin", ok: false, layer: "dns" },
+        { source: "Twin", ok: false, layer: "timeout" },
+      );
+      expect(merged[0]).toMatchObject({ ok: false, layer: "dns" });
+    });
   });
 
   it("counts failures by layer and says so in one line", () => {
