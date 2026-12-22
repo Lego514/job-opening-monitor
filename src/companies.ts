@@ -15,6 +15,7 @@
  */
 import { type Candidate, candidateToPosting, effectiveAgeDays } from "./candidates";
 import { isNycMetro } from "./rank";
+import { distinctRoles, postingId } from "./role-copies";
 import { familyFromTitle, outOfReach } from "./select";
 import { type SponsorHistory, normalizeEmployer } from "./sponsors";
 import { normalizedUrlKey } from "./urlkey";
@@ -48,7 +49,7 @@ export interface CompanyRole {
 export interface CompanyEntry {
   /** Grouping key: the normalized USCIS name when the employer matched, else its own. */
   key: string;
-  /** Display name — the ATS spelling of the employer's first role, which reads better than USCIS caps. */
+  /** Display name — the employer's own ATS spelling when there is one, which reads better than USCIS caps. */
   name: string;
   /** Every spelling seen this week, so the networking overlay can match on any of them. */
   aliases: string[];
@@ -124,17 +125,76 @@ function compareCompanies(a: CompanyEntry, b: CompanyEntry): number {
   );
 }
 
-interface Group {
-  key: string;
-  names: string[];
-  capExempt: boolean;
+/** A qualifying role with the employer it was listed under. */
+interface EmployerRow {
+  candidate: Candidate;
   history: SponsorHistory | null;
-  roles: CompanyRole[];
+  key: string; // companyKey()
 }
 
 /**
- * Build the week's report: filter roles, group them by employer, keep the
- * viable employers, order them, and count the rest.
+ * Group rows by employer. Beyond `companyKey`, two names are one employer when
+ * they differ only in spacing ("JPMorganChase") or when the same posting is
+ * listed under both. The second is how amazon.jobs' own "Amazon", which matches
+ * no single USCIS filer, gets the record of the "Amazon.com" its copies name.
+ */
+function groupByEmployer(rows: EmployerRow[]): EmployerRow[][] {
+  const joined = new Map<string, string>();
+  const rootOf = (key: string): string => {
+    const next = joined.get(key);
+    return next === undefined ? key : rootOf(next);
+  };
+  const spaceless = (r: EmployerRow) => r.key.replace(/ /g, "");
+
+  const listedUnder = new Map<string, string>();
+  for (const r of rows) {
+    const id = postingId(r.candidate);
+    if (!id) continue;
+    const root = rootOf(spaceless(r));
+    const other = rootOf(listedUnder.get(id) ?? root);
+    if (other !== root) joined.set(root, other);
+    listedUnder.set(id, other);
+  }
+
+  const groups = new Map<string, EmployerRow[]>();
+  for (const r of rows) {
+    const root = rootOf(spaceless(r));
+    groups.set(root, [...(groups.get(root) ?? []), r]);
+  }
+  return [...groups.values()];
+}
+
+/** The strongest evidence any of the employer's names produced; a USCIS match beats none. */
+function strongestHistory(rows: EmployerRow[]): SponsorHistory | null {
+  const strength = (h: SponsorHistory | null) => (!h ? -2 : h.confidence === "none" ? -1 : h.initialApprovals);
+  return rows.reduce<SponsorHistory | null>(
+    (best, { history: h }) => (strength(h) > strength(best) ? h : best),
+    null,
+  );
+}
+
+function toCompanyEntry(rows: EmployerRow[], roles: CompanyRole[]): CompanyEntry {
+  // The employer's own site names it best; Indeed may say "Amazon Web Services".
+  const listings = rows.map((r) => r.candidate);
+  const ownFirst = [...listings.filter((c) => !c.via), ...listings.filter((c) => c.via)];
+  const names = [...new Set(ownFirst.map((c) => c.company))];
+  const history = strongestHistory(rows);
+  const matched = history && history.confidence !== "none" ? history.matched : null;
+  return {
+    key: companyKey(names[0], history),
+    name: names[0],
+    aliases: matched && !names.includes(matched) ? [...names, matched] : names,
+    capExempt: rows.some((r) => r.candidate.capExempt),
+    history,
+    initialApprovals: history && history.confidence !== "none" ? history.initialApprovals : 0,
+    roleCount: roles.length,
+    topRoles: [...roles].sort(compareRoles).slice(0, ROLES_PER_COMPANY),
+  };
+}
+
+/**
+ * Build the week's report: filter roles, group them by employer, drop copies of
+ * one posting, keep the viable employers, order them, and count the rest.
  */
 export function selectWeeklyCompanies(candidates: Candidate[], opts: WeeklyOpts): WeeklyReport {
   const now = opts.now ?? Date.now();
@@ -144,51 +204,38 @@ export function selectWeeklyCompanies(candidates: Candidate[], opts: WeeklyOpts)
     return Number.isNaN(t) || t >= since; // the DB query already windows; unknown stays
   });
 
-  const groups = new Map<string, Group>();
-  const seenUrls = new Set<string>();
-  for (const c of inWindow) {
-    if (!roleQualifies(c, now)) continue;
-    // One posting often reaches the pool twice (direct ATS + an aggregator).
-    const u = normalizedUrlKey(c.url) || c.key;
-    if (seenUrls.has(u)) continue;
-    seenUrls.add(u);
-
-    const history = (opts.lookup ? opts.lookup(c.company) : undefined) ?? c.sponsorHistory ?? null;
-    const key = companyKey(c.company, history);
-    const g = groups.get(key) ?? { key, names: [], capExempt: false, history: null, roles: [] };
-    if (!g.names.includes(c.company)) g.names.push(c.company);
-    g.capExempt ||= c.capExempt;
-    // Keep the strongest evidence any spelling produced.
-    if (history && (!g.history || history.initialApprovals > g.history.initialApprovals)) {
-      g.history = history;
-    }
-    g.roles.push({ candidate: c, family: targetFamily(c) as TargetFamily, ageDays: effectiveAgeDays(c, now) });
-    groups.set(key, g);
-  }
-
-  const companies: CompanyEntry[] = [];
-  let unviable = 0;
-  let roles = 0;
-  for (const g of groups.values()) {
-    roles += g.roles.length;
-    if (!isViable(g.capExempt, g.history)) {
-      unviable++;
-      continue;
-    }
-    const matched = g.history && g.history.confidence !== "none" ? g.history.matched : null;
-    const aliases = matched && !g.names.includes(matched) ? [...g.names, matched] : [...g.names];
-    companies.push({
-      key: g.key,
-      name: g.names[0],
-      aliases,
-      capExempt: g.capExempt,
-      history: g.history,
-      initialApprovals: g.history && g.history.confidence !== "none" ? g.history.initialApprovals : 0,
-      roleCount: g.roles.length,
-      topRoles: [...g.roles].sort(compareRoles).slice(0, ROLES_PER_COMPANY),
+  const rows = inWindow
+    .filter((c) => roleQualifies(c, now))
+    .map((candidate): EmployerRow => {
+      const history = opts.lookup?.(candidate.company) ?? candidate.sponsorHistory ?? null;
+      return { candidate, history, key: companyKey(candidate.company, history) };
     });
-  }
-  companies.sort(compareCompanies);
 
-  return { companies, counts: { pool: inWindow.length, roles, unviable } };
+  // Copies are told apart per source first (role-copies.ts), so the address
+  // check has to come after: run first, it would thin out a source's list.
+  const seenUrls = new Set<string>();
+  const isNewUrl = (c: Candidate): boolean => {
+    const u = normalizedUrlKey(c.url) || c.key;
+    if (seenUrls.has(u)) return false;
+    seenUrls.add(u);
+    return true;
+  };
+  const entries = groupByEmployer(rows)
+    .map((employer) => {
+      const roles = distinctRoles(employer.map((r) => r.candidate))
+        .filter(isNewUrl)
+        .map((c) => ({ candidate: c, family: targetFamily(c) as TargetFamily, ageDays: effectiveAgeDays(c, now) }));
+      return toCompanyEntry(employer, roles);
+    })
+    .filter((e) => e.roleCount > 0);
+
+  const companies = entries.filter((e) => isViable(e.capExempt, e.history)).sort(compareCompanies);
+  return {
+    companies,
+    counts: {
+      pool: inWindow.length,
+      roles: entries.reduce((n, e) => n + e.roleCount, 0),
+      unviable: entries.length - companies.length,
+    },
+  };
 }
