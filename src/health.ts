@@ -178,15 +178,22 @@ export function percentile(values: number[], p: number): number | null {
   return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
 }
 
-/** Join the run's outcomes with its request records into one row per source. */
+/**
+ * Join the run's outcomes with its request records into one row per source name.
+ * Two configured sources may share a name (JPMorgan Chase has two Oracle sites).
+ * Their requests are recorded under that name already, and the name is the
+ * primary key of monitor_source_health: a second row would make Postgres reject
+ * the whole upsert. The merged row is ok only when every one of them was.
+ */
 export function summarize(outcomes: SourceOutcome[], reqs: RequestRecord[]): SourceHealth[] {
-  return outcomes.map((o) => {
-    const mine = reqs.filter((r) => r.source === o.source);
+  return [...new Set(outcomes.map((o) => o.source))].map((source) => {
+    const failure = outcomes.find((o) => o.source === source && !o.ok);
+    const mine = reqs.filter((r) => r.source === source);
     const answered = mine.filter((r) => r.status !== undefined).map((r) => r.ms);
     return {
-      source: o.source,
-      ok: o.ok,
-      layer: o.layer,
+      source,
+      ok: !failure,
+      layer: failure?.layer,
       requests: mine.length,
       errors: mine.filter((r) => r.layer).length,
       p50Ms: round(percentile(answered, 50)),
