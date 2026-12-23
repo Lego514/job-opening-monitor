@@ -1,4 +1,5 @@
 import { type CompanySource, type Posting } from "../types";
+import { sleep } from "./html";
 import { type JobDetail } from "./workday";
 
 /**
@@ -22,6 +23,10 @@ const USER_AGENT =
 // page avoids pagination entirely (and one page load is one WAF challenge).
 const PAGE_ITEMS = Number(process.env.PAGEUP_PAGE_ITEMS) || 500;
 const NAV_TIMEOUT = 60_000;
+const JOB_LINK = "a.job-link";
+// How long a page the listing redirected to gets to show job links before the
+// board counts as moved: a WAF challenge on a new path needs a few seconds.
+const MOVED_GRACE_MS = 10_000;
 
 /* ------------------------------------------------------------------ parsing */
 
@@ -88,6 +93,9 @@ export function normalizePageUp(c: CompanySource, html: string): Posting[] {
 type Chromium = Awaited<typeof import("playwright")>["chromium"];
 type LaunchedBrowser = Awaited<ReturnType<Chromium["launch"]>>;
 type BrowserContext = Awaited<ReturnType<LaunchedBrowser["newContext"]>>;
+type Page = Awaited<ReturnType<BrowserContext["newPage"]>>;
+/** The part of a browser page `waitForListing` uses, so a test can stand in for it. */
+export type ListingPage = Pick<Page, "url" | "waitForSelector" | "waitForURL">;
 
 let session: { browser: LaunchedBrowser; context: BrowserContext } | null = null;
 
@@ -111,17 +119,61 @@ export async function closePageUpBrowser(): Promise<void> {
   if (s) await s.browser.close();
 }
 
+/** Thrown when a listing URL redirects to a page that is not a PageUp listing. */
+export class MovedError extends Error {
+  override name = "MovedError";
+}
+
+/** Pure: is `current` a page other than the listing at `requested`? The query is ignored. */
+export function leftListing(requested: string, current: URL): boolean {
+  if (!/^https?:$/.test(current.protocol)) return false; // the browser's own error page
+  const page = (u: URL) => u.host + u.pathname.replace(/\/+$/, "").toLowerCase();
+  return page(new URL(requested)) !== page(current);
+}
+
 /**
- * Load a PageUp page through the browser and return its HTML once the WAF
- * challenge has resolved. `waitFor` is matched with state "attached", not
- * "visible": UD's rows live inside a collapsed filter panel, so they exist in
- * the DOM long before (or without ever) being visible.
+ * Wait for the listing's job links, but give up early if the site redirected
+ * somewhere that has none. Between 2026-09 and 2026-12 four schools left PageUp;
+ * each old URL redirected to the new board, and each run waited out the full
+ * timeout and reported "timeout", which hid the move for up to 12 weeks.
+ *
+ * The redirect can come after `goto` returns (a WAF challenge page reloads
+ * itself first), so this watches the URL for as long as it waits for the links.
+ * Only a confirmed move ends the wait early: `waitForURL` also rejects when a
+ * navigation is aborted, and the wait for the links rides through that.
+ *
+ * Links are matched with state "attached", not "visible": UD's rows live inside
+ * a collapsed filter panel, so they exist in the DOM long before (or without
+ * ever) being visible.
  */
-async function loadHtml(url: string, waitFor: string): Promise<string> {
+export async function waitForListing(
+  page: ListingPage,
+  url: string,
+  what: string,
+  graceMs = MOVED_GRACE_MS,
+): Promise<void> {
+  const links = page.waitForSelector(JOB_LINK, { state: "attached", timeout: NAV_TIMEOUT });
+  const failIfMoved = async () => {
+    await page.waitForURL((u) => leftListing(url, u), { waitUntil: "commit", timeout: NAV_TIMEOUT });
+    await sleep(graceMs);
+    const now = new URL(page.url());
+    if (leftListing(url, now)) throw new MovedError(`${what} listing moved to ${now.origin}${now.pathname}`);
+  };
+  const unlessMoved = failIfMoved().catch((e: unknown) => {
+    if (e instanceof MovedError) throw e;
+  });
+  await Promise.race([links, unlessMoved.then(() => links)]);
+}
+
+/**
+ * Load a PageUp page through the browser and return its HTML once `ready`
+ * says the WAF challenge has resolved and the content is there.
+ */
+async function loadHtml(url: string, ready: (page: Page) => Promise<unknown>): Promise<string> {
   const page = await (await getContext()).newPage();
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
-    await page.waitForSelector(waitFor, { state: "attached", timeout: NAV_TIMEOUT });
+    await ready(page);
     return await page.content();
   } finally {
     await page.close();
@@ -132,7 +184,8 @@ async function loadHtml(url: string, waitFor: string): Promise<string> {
 export async function fetchPageUp(c: CompanySource): Promise<Posting[]> {
   const url = new URL(c.pageupUrl ?? "");
   url.searchParams.set("page-items", String(PAGE_ITEMS));
-  return normalizePageUp(c, await loadHtml(url.toString(), "a.job-link"));
+  const listing = url.toString();
+  return normalizePageUp(c, await loadHtml(listing, (page) => waitForListing(page, listing, `PageUp ${c.name}`)));
 }
 
 /**
@@ -158,5 +211,6 @@ export function normalizePageUpDetail(html: string): JobDetail {
 
 /** Fetch one PageUp posting's JD (for sponsorship / salary / remote signals). */
 export async function fetchPageUpDetail(jobUrl: string): Promise<JobDetail> {
-  return normalizePageUpDetail(await loadHtml(jobUrl, "body"));
+  const ready = (page: Page) => page.waitForSelector("body", { state: "attached", timeout: NAV_TIMEOUT });
+  return normalizePageUpDetail(await loadHtml(jobUrl, ready));
 }

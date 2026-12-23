@@ -17,7 +17,8 @@ export type FailureLayer =
   | "timeout" // connected, but no complete answer before our deadline
   | "rate_limited" // HTTP 429
   | "blocked" // a bot challenge (Cloudflare `cf-mitigated: challenge`): waiting won't clear it
-  | "http_4xx" // the server answered with a client error (moved, gone, forbidden)
+  | "moved" // the listing redirected to a page with no jobs: usually the employer changed ATS
+  | "http_4xx" // the server answered with a client error (not found, gone, forbidden)
   | "http_5xx" // the server answered with a server error
   | "parse" // a 2xx answer whose body was not what the adapter expected
   | "unknown";
@@ -71,6 +72,7 @@ export function layerForStatus(status: number): FailureLayer | null {
 export function classifyFailure(e: unknown, lastStatus?: number): FailureLayer {
   // Before the status: a challenge also says "HTTP 429", but it isn't a rate limit.
   if ((e as { name?: unknown })?.name === "BlockedError") return "blocked";
+  if ((e as { name?: unknown })?.name === "MovedError") return "moved";
   const codes = codesOf(e);
   if (codes.some((c) => DNS_CODES.has(c))) return "dns";
   if (codes.some(isTlsCode)) return "tls";

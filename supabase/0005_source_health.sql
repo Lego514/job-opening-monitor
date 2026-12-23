@@ -12,7 +12,7 @@ create table if not exists public.monitor_source_health (
   consecutive_failures integer not null default 0,
   last_ok_at           timestamptz,
   last_failure_at      timestamptz,
-  last_failure_layer   text,                 -- dns | tcp | tls | timeout | rate_limited | blocked | http_4xx | http_5xx | parse | unknown
+  last_failure_layer   text,                 -- dns | tcp | tls | timeout | rate_limited | blocked | moved | http_4xx | http_5xx | parse | unknown
   last_p95_ms          integer,              -- p95 response time of the last run that got an answer
   updated_at           timestamptz not null default now()
 );

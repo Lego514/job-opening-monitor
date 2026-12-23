@@ -781,5 +781,5 @@ board, and that board has no `a.job-link`. The dates are the last good and first
   `jobs.shu.edu/robots.txt`: if it opens up, the source is one config line.
 - **Cost of the move:** Clinch gives no JD, and titles carry the campus words, as for Columbia. Ids
   changed too, so roles posted in the last 14 days alert once more (19 on 2026-12-22).
-- **Open:** University of Delaware is the last PageUp source. If it moves, it will fail the same way:
-  60 s, then `timeout`. `loadHtml` could compare the final URL with the one it asked for and fail at once.
+- **Fail fast next time** `[x]` (2026-12-23): University of Delaware is the last PageUp source. If its
+  listing redirects to a page with no job links, it now fails after 10 s as `moved` and logs the new address.

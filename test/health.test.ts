@@ -20,6 +20,7 @@ import {
   type SourceHealth,
   type SourceOutcome,
 } from "../src/health";
+import { MovedError } from "../src/adapters/pageup";
 import { BlockedError, RateLimitedError } from "../src/polite";
 
 /** The shape undici throws: TypeError("fetch failed") with the real error as `cause`. */
@@ -63,6 +64,10 @@ describe("classifyFailure", () => {
 
   it("calls a group paused for the run rate limited", () => {
     expect(classifyFailure(new RateLimitedError("greenhouse paused for the rest of this run after HTTP 429"))).toBe("rate_limited");
+  });
+
+  it("calls a board that redirected elsewhere moved, not a timeout", () => {
+    expect(classifyFailure(new MovedError("PageUp Acme listing moved to https://acme.example/jobs"))).toBe("moved");
   });
 
   it("calls a bad body on a good answer a parse failure", () => {
