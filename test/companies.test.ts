@@ -178,6 +178,80 @@ describe("selectWeeklyCompanies", () => {
     expect(selectWeeklyCompanies(pool, opts).companies[0].roleCount).toBe(1);
   });
 
+  it("does not count another source's copy of a role as a second role", () => {
+    const pool = [
+      mk({ via: "Indeed", url: "https://grnh.se/2me0uy981us" }),
+      mk({ key: "own", url: "https://boards.greenhouse.io/acme/jobs/8486476" }),
+      mk({ via: "Zapply list", url: "https://zapply.jobs/l/d/greenhouse-acme-8486476" }),
+    ];
+    const r = selectWeeklyCompanies(pool, opts);
+    expect(r.counts.roles).toBe(1);
+    expect(r.companies[0].topRoles.map((t) => t.candidate.key)).toEqual(["own"]);
+  });
+
+  it("keeps two reqs when a list repeats one of them with the same address", () => {
+    const pool = [
+      mk({ via: "SimplifyJobs list", url: "https://gh.io/acme/jobs/1111111?src=list" }),
+      mk({ url: "https://gh.io/acme/jobs/1111111" }),
+      mk({ url: "https://gh.io/acme/jobs/2222222" }),
+    ];
+    expect(selectWeeklyCompanies(pool, opts).companies[0].roleCount).toBe(2);
+  });
+
+  it("joins two company names that list the same posting, keeping the H-1B record", () => {
+    // "Amazon" matches no single USCIS filer; Indeed's "Amazon.com" does.
+    const pool = [
+      mk({ company: "Amazon", sponsorHistory: null, url: "https://www.amazon.jobs/en/jobs/10628296/swe-ny" }),
+      mk({ company: "Amazon", sponsorHistory: null, url: "https://www.amazon.jobs/en/jobs/10630346/fde", title: "Forward Deployed Engineer" }),
+      mk({
+        company: "Amazon.com",
+        via: "Indeed",
+        sponsorHistory: hist("AMAZON.COM SERVICES LLC", 10229),
+        url: "https://www.amazon.jobs/jobs/10628296/swe--ny?cmpid=1",
+      }),
+    ];
+    const r = selectWeeklyCompanies(pool, opts);
+    expect(r.counts).toEqual({ pool: 3, roles: 2, unviable: 0 });
+    expect(r.companies).toHaveLength(1);
+    expect(r.companies[0]).toMatchObject({ initialApprovals: 10229, roleCount: 2 });
+    expect(r.companies[0].aliases).toEqual(["Amazon", "Amazon.com", "AMAZON.COM SERVICES LLC"]);
+  });
+
+  it("names and keys a joined employer the same way in either order", () => {
+    const url = (locale: string) => `https://www.amazon.jobs/${locale}jobs/10628296/swe`;
+    // What matchSponsor returns when nothing matched: a history, not null.
+    const unmatched = hist("", 0, { matched: null, confidence: "none", continuingApprovals: 0 });
+    const own = mk({ company: "Amazon", sponsorHistory: unmatched, url: url("en/") });
+    const listed = mk({ company: "Amazon.com", via: "Indeed", sponsorHistory: hist("AMAZON.COM SERVICES LLC", 0), url: url("") });
+    for (const pool of [[own, listed], [listed, own]]) {
+      const [entry, ...rest] = selectWeeklyCompanies(pool.map((c) => ({ ...c, capExempt: c === own })), opts).companies;
+      expect(rest).toEqual([]);
+      expect(entry).toMatchObject({ name: "Amazon", key: "amazon com services", capExempt: true, roleCount: 1 });
+      expect(entry.history?.matched).toBe("AMAZON.COM SERVICES LLC");
+      expect(entry.aliases).toEqual(["Amazon", "Amazon.com", "AMAZON.COM SERVICES LLC"]);
+    }
+  });
+
+  it("joins a chain of names, whatever order the links appear in", () => {
+    const at = (company: string, id: number) =>
+      mk({ company, sponsorHistory: hist(company.toUpperCase(), 3), title: `Software Engineer ${id}`, url: `https://x.com/jobs/${id}` });
+    const pool = [at("Alpha", 1000001), at("Gamma", 1000002), at("Beta", 1000001), at("Beta", 1000002), at("Delta", 1000003)];
+    for (const order of [pool, [...pool].reverse()]) {
+      const r = selectWeeklyCompanies(order, opts);
+      expect(r.companies.map((c) => c.roleCount).sort()).toEqual([1, 2]);
+    }
+  });
+
+  it("joins two spellings that differ only in spacing", () => {
+    const pool = [
+      mk({ company: "FakebankChase", via: "Indeed", sponsorHistory: null, url: "https://fb.example.com/154593861" }),
+      mk({ company: "Fakebank Chase", sponsorHistory: hist("FAKEBANK CHASE & CO", 900), url: "https://jobs.example.com/210819046" }),
+    ];
+    const r = selectWeeklyCompanies(pool, opts);
+    expect(r.counts).toEqual({ pool: 2, roles: 1, unviable: 0 });
+    expect(r.companies[0].initialApprovals).toBe(900);
+  });
+
   it("shows the top roles SWE before data-eng, then freshest", () => {
     const pool = [
       mk({ key: "de-fresh", llm: verdict({ roleFamily: "data-engineer" }), postedDaysAtCapture: 0 }),
