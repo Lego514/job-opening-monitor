@@ -8,6 +8,9 @@ import {
   fetchJobDetail,
   type WorkdayResponse,
 } from "../src/adapters/workday";
+import { withLocationHint } from "../src/adapters/location-hint";
+import { COMPANIES } from "../src/config";
+import { matches } from "../src/match";
 import { BlockedError } from "../src/polite";
 import { type CompanySource } from "../src/types";
 
@@ -160,5 +163,30 @@ describe("Workday behind a bot challenge", () => {
   it("still reports a plain error status the old way", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 422 })));
     await expect(fetchWorkday(az, "analyst")).rejects.toThrow("Workday AstraZeneca HTTP 422");
+  });
+});
+
+// Shape copied from swarthmore.wd108.myworkdayjobs.com on 2026-12-22. The
+// college left PageUp for Workday, which labels every role "Swarthmore College":
+// no state, so without a locationHint the US-only filter drops the whole board.
+describe("Swarthmore on Workday", () => {
+  it("keeps a role whose only location is the college's name", () => {
+    const source = COMPANIES.find((c) => c.name === "Swarthmore College")!;
+    const [p] = normalizeWorkday(source, {
+      total: 1,
+      jobPostings: [
+        {
+          title: "Systems Analyst",
+          externalPath: "/job/Swarthmore-College/Systems-Analyst_JR-00489",
+          locationsText: "Swarthmore College",
+          postedOn: "Posted 2 Days Ago",
+          bulletFields: ["JR-00489"],
+        },
+      ],
+    });
+    expect(p.url).toBe(
+      "https://swarthmore.wd108.myworkdayjobs.com/External/job/Swarthmore-College/Systems-Analyst_JR-00489",
+    );
+    expect(matches({ ...p, location: withLocationHint(p.location, source.locationHint) })).toBe(true);
   });
 });
