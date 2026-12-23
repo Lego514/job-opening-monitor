@@ -48,6 +48,11 @@ describe("worthClassifying", () => {
     expect(worthClassifying(mk({ remote: false, capExempt: false }))).toBe(false);
   });
 
+  it("does not pay for an upstate New York role unless the employer is cap-exempt", () => {
+    expect(classifyReason(mk({ location: "Menands, NY, US" }))).toBeNull();
+    expect(classifyReason(mk({ location: "Menands, NY, US", capExempt: true }))).toBe("cap-exempt");
+  });
+
   it("treats an employer the index could not place as unproven", () => {
     const none: Posting["sponsorHistory"] = {
       matched: null,
