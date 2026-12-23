@@ -235,7 +235,11 @@ config (companies + filters)
      location on purpose: the plan is "NYC cap-exempt, then NYC companies with a new-grad sponsorship
      record — no record, don't apply", so an unproven NYC employer is worth less than a cap-exempt one
      in Delaware;
-  3. location: NYC metro > DE/Philly > remote-US > elsewhere;
+  3. location: NYC metro > DE/Philly > remote-US > elsewhere. "NYC metro" is the five boroughs, Long
+     Island, Westchester, Rockland and Putnam (the New York half of the Census metro area, listed town by
+     town in [`ny-metro-towns.ts`](src/ny-metro-towns.ts)) plus Jersey City, Hoboken, West New York,
+     Newark NJ, Stamford and Greenwich CT. Any other New York town is "elsewhere"; a place that says only
+     "New York" counts;
   4. cap-exempt before cap-subject;
   5. role family: SWE > data engineering > ML > data analyst > other (the LLM's verdict, or the title
      when a posting has none);
@@ -486,7 +490,7 @@ sends it every Monday morning; it replaced the daily queue as the scheduled outp
 **What counts** ([`src/companies.ts`](src/companies.ts), pure and unit-tested), off the same
 `monitor_candidates` snapshots the digest reads, first seen in the last `WEEKLY_WINDOW_DAYS` (**7**):
 
-- **Role:** greater NYC (`isNycMetro` — NYC, Jersey City, Hoboken, Newark NJ, …), family SWE or data
+- **Role:** greater NYC (`isNycMetro` — NYC, Long Island, Jersey City, Newark NJ, …), family SWE or data
   engineering (the LLM's `roleFamily`, else `familyFromTitle`), not out of reach (`outOfReach`: an LLM
   reject, or a senior title when there is no verdict), sponsorship not ruled out (regex flag or LLM
   `no-sponsorship`). The same posting reached via two sources counts once (normalized URL).

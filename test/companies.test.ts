@@ -70,6 +70,9 @@ describe("roleQualifies", () => {
   it("drops roles outside greater NYC, including Delaware and upstate", () => {
     expect(roleQualifies(mk({ location: "Wilmington, DE" }), NOW)).toBe(false);
     expect(roleQualifies(mk({ location: "Buffalo, NY" }), NOW)).toBe(false);
+    expect(roleQualifies(mk({ location: "USA - New York - Malta" }), NOW)).toBe(false);
+    expect(roleQualifies(mk({ location: "Manhattan Beach, CA" }), NOW)).toBe(false);
+    expect(roleQualifies(mk({ location: "Uniondale, NY" }), NOW)).toBe(true);
     expect(roleQualifies(mk({ location: "Jersey City, NJ" }), NOW)).toBe(true);
     expect(roleQualifies(mk({ location: "Newark, NJ" }), NOW)).toBe(true);
   });

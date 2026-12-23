@@ -1,6 +1,8 @@
 // Shared ranking/geography helpers used by both index.ts (display) and select.ts
 // (ordering). Kept in their own module so select doesn't have to import index
 // (which imports select — that would be a cycle). Pure + tested.
+import { US_STATE_NAMES } from "./match";
+import { isNyMetroTown } from "./ny-metro-towns";
 
 /**
  * Delaware / Philadelphia commutable ring — the BACKUP region (greater NYC is
@@ -24,25 +26,67 @@ export function isDelaware(loc: string | null | undefined): boolean {
 }
 
 /**
- * NYC commutable metro — the second-choice location, so these rank above the
- * rest of the country but below Delaware and below cap-exempt employers (the
- * lottery matters more than the city).
+ * NYC commutable metro — the first-choice region. "New York" is a state as well
+ * as a city, so a place that names a New York town counts only when that town is
+ * in the metro (see ny-metro-towns.ts): Uniondale yes, Malta no. A place that
+ * names only the state ("New York, United States") counts: it may be the city.
  *
- * "New York" alone would drag in the whole state, so upstate metros are
- * excluded: Buffalo and Newark NJ are both "NY-ish" strings that mean very
- * different commutes. The NJ/CT ring cities are listed only where the name is
- * unambiguous (Hoboken) or the state is spelled out (Newark, NJ) — plain
- * "Newark" is Delaware's ring city and is already claimed by isDelaware.
+ * The NJ/CT ring cities are listed only where the name is unambiguous (Hoboken)
+ * or the state is spelled out (Newark, NJ) — plain "Newark" is Delaware's ring
+ * city and is already claimed by isDelaware. Greenwich and Stamford are upstate
+ * villages too.
  */
-const NYC_SIGNAL =
-  /\b(?:new york city|nyc|manhattan|brooklyn|the bronx|long island city)\b|,\s*ny\b|\bnew york\b/i;
-const NYC_RING = /\b(?:jersey city|hoboken|stamford|white plains|yonkers|greenwich)\b|\bnewark\s*,\s*(?:nj|new jersey)\b/i;
+const NYC_NAME =
+  /\b(?:new york city|nyc|bronx|queens|staten island|long island city|white plains|yonkers)\b|\bnew york[\s,-]+(?:new york|ny)\b|\bny[\s,-]+new york\b/i;
+const NYC_RING = /\b(?:jersey city|hoboken|west new york)\b|\bnewark\s*,\s*(?:nj|new jersey)\b/i;
+// Names other states use too, so these count only when no other state is named.
+const SHARED_NAME =
+  /\b(?:manhattan(?!\s+beach)|brooklyn)\b|\b(?:stamford|greenwich)\b(?!,?\s*(?:ny|new york)\b)/i;
+const NY_STATE = /,\s*ny\b|\bnew york\b/i;
 const UPSTATE = /\b(?:buffalo|rochester|syracuse|albany|ithaca|binghamton|utica)\b/i;
 
+// "Brooklyn, OH" and "Manhattan, Kansas" are not New York. "Washington" is left
+// out because Washington Heights is in Manhattan.
+const TRI_STATE = /\b(?:ny|nj|ct|new york|new jersey|connecticut)\b/i;
+const STATE_NAME = new RegExp(`\\b(?:${US_STATE_NAMES.filter((s) => s !== "washington").join("|")})\\b`, "i");
+
+// "USA - New York - Malta": state first, then the town.
+const COUNTRY_STATE_TOWN =
+  /^\s*(?:usa?|united states(?: of america)?)[\s,-]+(?:new york|ny)\s*[-,]\s*([a-z][^,]*)/i;
+// "Malta, NY", "Getzville New York": the town is whatever comes before the state.
+const BEFORE_STATE = /^(.*?)[\s,(-]+(?:new york|ny)\b/i;
+// What can stand in the town's position without being one: a street address or
+// floor (anything with a digit), an office, a country, region or another state's
+// code, or a work mode.
+const NOT_A_TOWN =
+  /\d|\b(?:headquarters|hq|offices?|in-office|corporate|campus)\b|^(?:[a-z]{2}|usa|united states(?: of america)?|(?:north )?americas?|(?:north)?east(?: coast)?|greater|metro(?:politan)?|our|(?:remote|hybrid|on-?site|flexible|virtual)\b.*)?$/i;
+// "Hybrid work in Malta", "Position based in": only what follows "in" is a place.
+const UP_TO_IN = /^.*\bin(?:\s+|$)/i;
+
+/** The town a New York place names besides the city, or null: "Malta" in "Malta, NY, US". */
+function newYorkTown(place: string): string | null {
+  const beforeState = BEFORE_STATE.exec(place)?.[1] ?? "";
+  const lastPart = beforeState.split(/[,(]|\s-\s/).at(-1) ?? "";
+  const town = (COUNTRY_STATE_TOWN.exec(place)?.[1] ?? lastPart).trim().replace(UP_TO_IN, "");
+  return NOT_A_TOWN.test(town) ? null : town;
+}
+
+function placeIsNycMetro(place: string): boolean {
+  if (NYC_NAME.test(place) || NYC_RING.test(place)) return true;
+  const inOtherState = !TRI_STATE.test(place) && (OTHER_STATE.test(place) || STATE_NAME.test(place));
+  if (SHARED_NAME.test(place) && !inOtherState) return true;
+  if (!NY_STATE.test(place)) return false;
+  const town = newYorkTown(place);
+  return town ? isNyMetroTown(town) : !UPSTATE.test(place);
+}
+
+// One location can list several places: "McLean, VA · New York, NY".
+const PLACE_SEPARATOR = /[·•;|/]|\s(?:or|and)\s/i;
+
+/** Is any place this location lists in greater NYC? */
 export function isNycMetro(loc: string | null | undefined): boolean {
-  const s = loc ?? "";
-  if (UPSTATE.test(s)) return false;
-  return NYC_SIGNAL.test(s) || NYC_RING.test(s);
+  // Dots go first so "N.Y." and "U.S." read like "NY" and "US".
+  return (loc ?? "").replace(/\./g, "").split(PLACE_SEPARATOR).some(placeIsNycMetro);
 }
 
 /**

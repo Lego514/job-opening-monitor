@@ -300,6 +300,7 @@ describe("locationTier / roleTier / familyFromTitle", () => {
     expect(locationTier(p({ location: "Philadelphia, PA" }))).toBe(1);
     expect(locationTier(p({ location: "Anywhere", remote: true }))).toBe(2);
     expect(locationTier(p({ location: "Austin, TX" }))).toBe(3);
+    expect(locationTier(p({ location: "Owego, NY" }))).toBe(3);
   });
 
   it("reads the role family from common titles", () => {
