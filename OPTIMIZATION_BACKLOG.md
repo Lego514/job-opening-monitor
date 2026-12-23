@@ -754,7 +754,32 @@ fetch would cost minutes per run anyway).
   `thoughtworks` — its careers page's `/rest/careersv2/jobs` ids all match that board; Cursor was
   removed, its careers page lists no open roles. `test/config.test.ts` now fails any source whose
   `ats` lacks its board id or still carries another ATS's.)* Drexel, Seton Hall and Swarthmore (PageUp/Playwright)
-  timed out in `waitForSelector` on both dry runs, and Spotify's Lever call timed out once. And every Workday tenant answered **HTTP 429** to its
+  timed out in `waitForSelector` on both dry runs *(fixed 2026-12-22, see "PageUp boards that moved")*,
+  and Spotify's Lever call timed out once. And every Workday tenant answered **HTTP 429** to its
   first search term ("software engineer") from this residential IP after a morning of probing — the
   per-term catch kept the other three terms, but those runs under-count Workday SWE roles. Worth a
   look if CI shows the same pattern (a short back-off and one retry on 429 would cover it).
+
+---
+
+## PageUp boards that moved (2026-12-22)
+
+Drexel, Rowan, Seton Hall and Swarthmore each waited 60 s for `a.job-link` and failed as `timeout`. The
+cause was not a bot challenge: the schools had left PageUp, the old listing URL redirected to a new
+board, and that board has no `a.job-link`. The dates are the last good and first failed CI runs sampled.
+
+| Source | Last good → first failed | `/en-us/listing/` now goes to | Now |
+|---|---|---|---|
+| Swarthmore | 09-25 → 10-01 | 301 → Workday `swarthmore/wd108/External` | Workday, 31 roles on the board |
+| Drexel | 10-01 → 10-08 | 307 → Clinch, same host | Clinch sitemap, 56 roles |
+| Seton Hall | 10-22 → 10-29 | 307 → Clinch, same host | **removed**, see below |
+| Rowan | 12-17 → 12-18 | 307 → Clinch, same host | Clinch sitemap, 151 roles |
+
+- **Seton Hall was removed.** Its Clinch site is the only one here whose robots.txt says
+  `User-agent: *` / `Disallow: /`; the other five block only a few paths (`/api/`, `/me/`, query searches). The
+  sitemap does answer a plain GET, but this monitor reads robots-allowed listings only. Re-check
+  `jobs.shu.edu/robots.txt`: if it opens up, the source is one config line.
+- **Cost of the move:** Clinch gives no JD, and titles carry the campus words, as for Columbia. Ids
+  changed too, so roles posted in the last 14 days alert once more (19 on 2026-12-22).
+- **Open:** University of Delaware is the last PageUp source. If it moves, it will fail the same way:
+  60 s, then `timeout`. `loadHtml` could compare the final URL with the one it asked for and fail at once.

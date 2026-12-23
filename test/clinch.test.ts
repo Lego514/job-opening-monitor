@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { normalizeClinch, parseClinchSlug } from "../src/adapters/clinch";
-import { type CompanySource } from "../src/types";
+import { withLocationHint } from "../src/adapters/location-hint";
+import { COMPANIES, LOCAL_FILTERS } from "../src/config";
+import { matches } from "../src/match";
+import { isDelaware } from "../src/rank";
+import { type CompanySource, type Posting } from "../src/types";
 
 const columbia: CompanySource = {
   name: "Columbia University",
@@ -65,5 +69,40 @@ describe("normalizeClinch", () => {
       url: "https://opportunities.columbia.edu/jobs/data-analyst-new-york-united-states",
       postedOn: "2026-11-30",
     });
+  });
+});
+
+// Slugs copied from the live sitemaps on 2026-12-22, read through the real
+// config entries: both schools left PageUp for Clinch in 2026-10..12.
+describe("schools that moved from PageUp to Clinch", () => {
+  const read = (name: string, slug: string): Posting => {
+    const source = COMPANIES.find((c) => c.name === name)!;
+    const xml = `<url><loc>https://${source.clinchHost}/jobs/${slug}</loc><lastmod>2026-12-22</lastmod></url>`;
+    const [posting] = normalizeClinch(source, xml);
+    return { ...posting, location: withLocationHint(posting.location, source.locationHint) };
+  };
+
+  it("matches a Drexel analyst role, in the Philadelphia ring", () => {
+    const p = read("Drexel University", "it-security-analyst-university-city-philadelphia-pa-pennsylvania-united-states");
+    expect(p.url).toMatch(/^https:\/\/careers\.drexel\.edu\/jobs\//);
+    expect(isDelaware(p.location)).toBe(true);
+    expect(matches(p, LOCAL_FILTERS)).toBe(true);
+  });
+
+  it("places a Drexel role whose slug names a second campus after the state", () => {
+    const p = read(
+      "Drexel University",
+      "group-exercise-instructor-salus-campus-elkins-park-pennsylvania-united-states-university-city-philadelphia-pa",
+    );
+    expect(p.location).toBe("Philadelphia, PA");
+  });
+
+  it("places a Rowan role whose slug was cut off before the state", () => {
+    const p = read(
+      "Rowan University",
+      "overnight-veterinary-assistants-and-veterinary-technicians-emergency-and-critical-care-shreiber-school-of-veterinary-medicine-of-rowan-university-glassbor-10046646-c939-4d68-988d-9dee6a45ba0a",
+    );
+    expect(p.url).toMatch(/^https:\/\/jobs\.rowan\.edu\/jobs\//);
+    expect(p.location).toBe("Glassboro, NJ");
   });
 });

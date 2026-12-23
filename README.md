@@ -51,7 +51,7 @@ config (companies + filters)
 - **Greenhouse + Lever adapters** — clean public board APIs. Add remote-friendly tech sponsors not on
   Workday: Affirm, Reddit, Robinhood, Datadog, Databricks, GitLab, Stripe, Airbnb, Lyft, Instacart,
   Pinterest, Dropbox, Twilio, Figma, Discord, SoFi, Chime, Asana (Greenhouse) and Spotify (Lever).
-  **137 configured sources**: 132 employer boards across 14 ATS platforms / careers sites, plus three
+  **136 configured sources**: 131 employer boards across 14 ATS platforms / careers sites, plus three
   community job lists, the JobSpy long-tail scraper and the job-alert inbox — each returns its complete list every run, so dedup catches
   every new posting. Adding another is one config line.
 - **Ashby adapter** — the best-shaped source here: one unauthenticated call returns the whole board
@@ -70,9 +70,9 @@ config (companies + filters)
   - **Jibe** ([`jibe.ts`](src/adapters/jibe.ts)) — the iCIMS-owned front end; the SPA's own `/api/jobs`
     JSON, JD inline. Rockefeller University, Albert Einstein College of Medicine, and Incyte (whose
     Jibe site the old iCIMS stub could not read).
-  - **Clinch** ([`clinch.ts`](src/adapters/clinch.ts)) — Columbia, Teachers College, Etsy. Read from
-    the public `/sitemap.xml` only: the listing pages sit behind an AWS WAF rate rule (HTTP 202
-    challenge after a few page loads), which this monitor does not try to get past.
+  - **Clinch** ([`clinch.ts`](src/adapters/clinch.ts)) — Columbia, Teachers College, Etsy, and since
+    2026-12 Drexel and Rowan, which left PageUp. Read from the public `/sitemap.xml` only: the
+    listing pages sit behind an AWS WAF rate rule (HTTP 202 challenge after a few page loads), which this monitor does not try to get past.
   - **Avature** ([`avature.ts`](src/adapters/avature.ts)) — Bloomberg's server-rendered `SearchJobs`
     pages, 12 cards a page.
   - **Jane Street** and **amazon.jobs** ([`janestreet.ts`](src/adapters/janestreet.ts),
@@ -194,11 +194,12 @@ config (companies + filters)
 - **Oracle Cloud CE adapter** — JPMorgan Chase (Wilmington DE hub, two CE sites), American Express and
   BNY, plus the **cap-exempt** hospitals Nemours Children's Health, Northwell Health and Mount Sinai.
 - **PageUp adapter** — the one source type that needs a real browser. PageUp serves plain
-  server-rendered HTML, but most of these sites front it with an AWS WAF challenge that answers a plain
+  server-rendered HTML, but UD fronts its board with an AWS WAF challenge that answers a plain
   `fetch` with HTTP 202 and a JavaScript proof-of-work page; no header combination gets past it. So this
   adapter drives headless Chromium via Playwright, which CI installs with
-  `npx playwright install --with-deps chromium`. All five are universities and therefore **cap-exempt**:
-  University of Delaware, Drexel, Rowan, Seton Hall, Swarthmore. Parsing is a pure function
+  `npx playwright install --with-deps chromium`. Only the **cap-exempt** University of Delaware is still
+  on it: Drexel and Rowan moved to Clinch, Swarthmore to Workday, and Seton Hall's new site disallows
+  all bots in robots.txt, so it is no longer read. Parsing is a pure function
   ([`normalizePageUp`](src/adapters/pageup.ts)), so it is unit-tested without a browser.
   Note PageUp publishes no posting date (only a closing date), so these roles carry no age and bypass the
   recency filter — the `seen` state still guarantees one alert each.
@@ -218,10 +219,10 @@ config (companies + filters)
   real evidence. On the 2026-09-11 dry run it spoke to **269 of 400** alertable employers.
   See [Where the H-1B data comes from](#where-the-h-1b-data-comes-from) for the matching rules and how to
   refresh the index.
-- **Cap-exempt coverage** — **35 of the 132 employer boards are H-1B cap-exempt** (universities, university
+- **Cap-exempt coverage** — **34 of the 131 employer boards are H-1B cap-exempt** (universities, university
   hospitals, nonprofit research orgs), the single most valuable property here because those petitions
   skip the lottery: University of Delaware, Delaware Tech, ChristianaCare, Nemours (DE) · Penn, Jefferson
-  Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan, Seton Hall (NJ) · Mount
+  Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan (NJ) · Mount
   Sinai, Montefiore, Memorial Sloan Kettering, Northwell, Fordham, Hofstra, Cornell, Simons Foundation,
   and since 2026-12 Columbia, Teachers College, NYU, Rockefeller, Albert Einstein College of Medicine,
   NewYork-Presbyterian, Hospital for Special Surgery, SUNY Downstate, Brookhaven National Laboratory,

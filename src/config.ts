@@ -174,13 +174,16 @@ export const COMPANIES: CompanySource[] = [
   // Cap-exempt on Oracle Cloud CE — same adapter as JPMC / Nemours.
   { name: "Northwell Health", ats: "oracle", oracleHost: "eppr.fa.us2.oraclecloud.com", oracleSite: "CX_2", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
   { name: "Mount Sinai", ats: "oracle", oracleHost: "ejis.fa.us6.oraclecloud.com", oracleSite: "CX", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
-  // Cap-exempt on PageUp — same browser-driven adapter as University of Delaware.
-  // (Drexel serves plain HTML; Rowan / Seton Hall / Swarthmore sit behind the
-  // same AWS WAF challenge UD does, so all four go through Chromium anyway.)
-  { name: "Drexel University", ats: "pageup", pageupUrl: "https://careers.drexel.edu/en-us/listing/", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
-  { name: "Rowan University", ats: "pageup", pageupUrl: "https://jobs.rowan.edu/en-us/listing/", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
-  { name: "Seton Hall University", ats: "pageup", pageupUrl: "https://jobs.shu.edu/en-us/listing/", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
-  { name: "Swarthmore College", ats: "pageup", pageupUrl: "https://careers.swarthmore.edu/en-us/listing/", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // Three Philly / South Jersey schools that left PageUp in 2026-09..12; their old
+  // listing URLs redirect to the new boards. Clinch cuts long slugs off before
+  // the state (or puts a second campus after it), and Swarthmore's Workday labels
+  // every role "Swarthmore College", so each needs the hint to place such a role.
+  { name: "Drexel University", ats: "clinch", clinchHost: "careers.drexel.edu", locationHint: "Philadelphia, PA", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Rowan University", ats: "clinch", clinchHost: "jobs.rowan.edu", locationHint: "Glassboro, NJ", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  { name: "Swarthmore College", ats: "workday", tenant: "swarthmore", wd: "wd108", site: "External", locationHint: "Swarthmore, PA", everifyGuess: "Unknown", sponsorsGuess: "Unknown", capExempt: true },
+  // Seton Hall is not here on purpose: it moved to Clinch too, but its
+  // jobs.shu.edu/robots.txt disallows every path for every bot. Re-check that
+  // file before adding it back (clinchHost "jobs.shu.edu", hint "South Orange, NJ").
   // Cap-exempt on PeopleAdmin (the dominant higher-ed ATS) — public Atom feed,
   // JD inline, no key. Rutgers is the only one of these that publishes
   // pa:city/pa:state; the rest get their campus city from `paLocation` so the
