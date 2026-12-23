@@ -17,7 +17,7 @@ roles the classifier looks for coding and delivery responsibilities.
 
 ![stack](https://img.shields.io/badge/stack-Node%20%2B%20TypeScript-2f5bea) ![deps](https://img.shields.io/badge/runtime%20deps-4-1a9d6a) ![schedule](https://img.shields.io/badge/runs-GitHub%20Actions%20cron-697586)
 
-![The pipeline: more than 110 sources (over 22,000 postings a run) go through one dedupe step, which sends new roles to Telegram and email and fills an apply queue of five a day](docs/pipeline.gif)
+![The pipeline: 137 configured sources (over 20,000 postings a run) go through one dedupe step, which sends new roles to Telegram and email and fills an apply queue of five a day](docs/pipeline.gif)
 
 ## How it works
 
@@ -51,8 +51,8 @@ config (companies + filters)
 - **Greenhouse + Lever adapters** — clean public board APIs. Add remote-friendly tech sponsors not on
   Workday: Affirm, Reddit, Robinhood, Datadog, Databricks, GitLab, Stripe, Airbnb, Lyft, Instacart,
   Pinterest, Dropbox, Twilio, Figma, Discord, SoFi, Chime, Asana (Greenhouse) and Spotify (Lever).
-  **132 sources across 14 ATS platforms / careers sites**, plus three community job lists, the JobSpy long-tail
-  scraper and the job-alert inbox — each returns its complete list every run, so dedup catches
+  **137 configured sources**: 132 employer boards across 14 ATS platforms / careers sites, plus three
+  community job lists, the JobSpy long-tail scraper and the job-alert inbox — each returns its complete list every run, so dedup catches
   every new posting. Adding another is one config line.
 - **Ashby adapter** — the best-shaped source here: one unauthenticated call returns the whole board
   *including* the plain-text JD and a parsed pay range, so these roles need no per-role detail fetch
@@ -218,7 +218,7 @@ config (companies + filters)
   real evidence. On the 2026-09-11 dry run it spoke to **269 of 400** alertable employers.
   See [Where the H-1B data comes from](#where-the-h-1b-data-comes-from) for the matching rules and how to
   refresh the index.
-- **Cap-exempt coverage** — **35 of the 132 sources are H-1B cap-exempt** (universities, university
+- **Cap-exempt coverage** — **35 of the 132 employer boards are H-1B cap-exempt** (universities, university
   hospitals, nonprofit research orgs), the single most valuable property here because those petitions
   skip the lottery: University of Delaware, Delaware Tech, ChristianaCare, Nemours (DE) · Penn, Jefferson
   Health, CHOP, Drexel, Villanova, Swarthmore (Philadelphia) · Rutgers, Rowan, Seton Hall (NJ) · Mount
@@ -297,7 +297,7 @@ config (companies + filters)
   allow-list of identifying params (`jk`, `currentJobId`) while still dropping tracking ones — without
   that, every Indeed row in a run would normalize to `indeed.com/viewjob` and collapse into one.
 - Pure logic (matching, prompt building, verdict parsing, sponsorship classification, remote detection,
-  normalization, ranking, alert-email parsing) is unit-tested with Vitest (396 tests) — the API is
+  normalization, ranking, alert-email parsing) is unit-tested with Vitest (540+ tests, plus config checks for every source) — the API is
   mocked and no IMAP connection is opened, so `npm test` makes no network calls — with defensive
   guards against malformed API records, malformed model output and malformed email HTML.
 
